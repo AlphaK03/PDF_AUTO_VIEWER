@@ -4,15 +4,17 @@ using System.Windows.Forms;
 namespace PdfAutoViewer.Core;
 
 /// <summary>
-/// Enables startup registration for the current user via the standard Windows Run key.
-/// The registration is scoped to HKEY_CURRENT_USER only, so no administrator rights are required.
+/// Uses an administrator-prepared machine registration when present, without
+/// modifying it or creating a competing user entry. Portable, single-user use
+/// falls back to HKCU and never requests administrator rights.
 ///
 /// Windows decides what to launch at sign-in from two places:
 ///   • Run\PdfAutoViewer                      — WHAT to launch (the quoted .exe path).
 ///   • Explorer\StartupApproved\Run\PdfAutoViewer — whether that entry is switched
 ///     ON or OFF (the toggle in Settings → Apps → Startup / Task Manager).
-/// A Run entry that is switched off is listed but never launched, so both are
-/// set: the app must always start with the user session (24/7 operation).
+/// Machine startup is provisioned explicitly by TI. Daily launches only read
+/// its registration and approval state. The legacy HKCU fallback still repairs
+/// its own user registration for portable use without machine preparation.
 /// </summary>
 public sealed class StartupManager
 {
@@ -21,31 +23,40 @@ public sealed class StartupManager
     private const string StartupValueName  = "PdfAutoViewer";
 
     private readonly Action<string, Exception?>? _logger;
+    private readonly IStartupStore _store;
+    private readonly Func<string> _executablePath;
 
     public StartupManager(Action<string, Exception?>? logger = null)
+        : this(new WindowsStartupStore(), GetExecutablePath, logger)
     {
+    }
+
+    internal StartupManager(IStartupStore store, Func<string> executablePath,
+                            Action<string, Exception?>? logger = null)
+    {
+        _store = store;
+        _executablePath = executablePath;
         _logger = logger;
     }
 
-    /// Registers (or refreshes) the startup entry, re-enables it if it was
-    /// switched off, and verifies the result. Failures are logged, never thrown.
+    /// Machine deployments are read-only. Otherwise registers (or refreshes)
+    /// startup for this user and verifies it. Failures are logged, never thrown.
     public void EnableStartup()
     {
         try
         {
-            using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true)
-                             ?? Registry.CurrentUser.CreateSubKey(RunKeyPath))
+            var machine = _store.ReadMachine();
+            if (machine is not null)
             {
-                key.SetValue(StartupValueName, BuildStartupValue(GetExecutablePath()));
+                // A broken/disabled machine deployment must be repaired by TI.
+                // Do not silently replace it with a path inside another profile.
+                if (!MatchesExecutable(machine.Command) || machine.Disabled)
+                    _logger?.Invoke("Startup", new InvalidOperationException(
+                        "Machine startup is disabled or points to a different executable. " +
+                        "Use the shared executable and ask TI to verify the machine registration."));
+                return;
             }
-
-            // Switched off in Settings / Task Manager → remove the "disabled"
-            // marker. Without a marker Windows treats the entry as enabled.
-            using (var approved = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath, writable: true))
-            {
-                if (approved?.GetValue(StartupValueName) is byte[] state && IsDisabledState(state))
-                    approved.DeleteValue(StartupValueName, throwOnMissingValue: false);
-            }
+            _store.RegisterUser(BuildStartupValue(_executablePath()));
 
             if (!IsStartupEnabled())
                 _logger?.Invoke("Startup", new InvalidOperationException(
@@ -57,24 +68,83 @@ public sealed class StartupManager
         }
     }
 
-    /// True when the Run entry points to THIS executable and is not switched off.
+    /// True when the selected machine/user entry points to this executable and
+    /// is not switched off. This does not prove a successful Windows logon launch.
     public bool IsStartupEnabled()
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-            var currentValue = key?.GetValue(StartupValueName) as string;
-            if (!string.Equals(currentValue, BuildStartupValue(GetExecutablePath()), StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath, writable: false);
-            return !(approved?.GetValue(StartupValueName) is byte[] state && IsDisabledState(state));
+            var machine = _store.ReadMachine();
+            if (machine is not null)
+                return MatchesExecutable(machine.Command) && !machine.Disabled;
+            return MatchesExecutable(_store.ReadUserCommand()) && !_store.IsUserDisabled();
         }
         catch (Exception ex)
         {
             _logger?.Invoke("Startup", ex);
             return false;
         }
+    }
+
+    private bool MatchesExecutable(string? command) =>
+        string.Equals(command, BuildStartupValue(_executablePath()), StringComparison.OrdinalIgnoreCase);
+
+    internal sealed record MachineRegistration(string Command, bool Disabled);
+
+    internal interface IStartupStore
+    {
+        MachineRegistration? ReadMachine();
+        string? ReadUserCommand();
+        bool IsUserDisabled();
+        void RegisterUser(string command);
+    }
+
+    private sealed class WindowsStartupStore : IStartupStore
+    {
+        public MachineRegistration? ReadMachine()
+        {
+            // The shipped application is x86, while preparation may run in
+            // 64-bit PowerShell. Explicit views avoid missing the HKLM entry.
+            RegistryView[] views = Environment.Is64BitOperatingSystem
+                ? [RegistryView.Registry64, RegistryView.Registry32]
+                : [RegistryView.Registry32];
+            foreach (var view in views)
+            {
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var run = machine.OpenSubKey(RunKeyPath);
+                if (run?.GetValue(StartupValueName) is not string command) continue;
+                string approvalPath = Environment.Is64BitOperatingSystem && view == RegistryView.Registry32
+                    ? ApprovedKeyPath + "32" : ApprovedKeyPath;
+                using var approved = machine.OpenSubKey(approvalPath);
+                using var userApproved = Registry.CurrentUser.OpenSubKey(approvalPath);
+                return new MachineRegistration(command,
+                    Disabled(approved) || Disabled(userApproved));
+            }
+            return null;
+        }
+
+        public string? ReadUserCommand()
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
+            return key?.GetValue(StartupValueName) as string;
+        }
+
+        public bool IsUserDisabled()
+        {
+            using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath);
+            return Disabled(approved);
+        }
+
+        public void RegisterUser(string command)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath);
+            key.SetValue(StartupValueName, command, RegistryValueKind.String);
+            using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath, writable: true);
+            if (Disabled(approved)) approved!.DeleteValue(StartupValueName, throwOnMissingValue: false);
+        }
+
+        private static bool Disabled(RegistryKey? key) =>
+            key?.GetValue(StartupValueName) is byte[] state && IsDisabledState(state);
     }
 
     public static string BuildStartupValue(string executablePath)

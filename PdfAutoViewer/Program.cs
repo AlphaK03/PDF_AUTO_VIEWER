@@ -10,8 +10,18 @@ static class Program
         "PdfAutoViewer", "app-error.log");
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        // Preparation must work even if a viewer is running in this session.
+        // Preparation refuses to overwrite an active shared copy.
+        if (args.Contains("--prepare-machine-startup", StringComparer.OrdinalIgnoreCase) ||
+            MachineStartupPreparation.ShouldPrepareAutomatically())
+        {
+            Application.EnableVisualStyles();
+            Environment.ExitCode = MachineStartupPreparation.Run();
+            return;
+        }
+
         // Session-scoped single instance. Prevents a duplicate copy from running
         // within the SAME Windows session (e.g. autostart + a manual launch).
         // The "Local\" prefix keeps the mutex per-session ON PURPOSE: in VDI or
