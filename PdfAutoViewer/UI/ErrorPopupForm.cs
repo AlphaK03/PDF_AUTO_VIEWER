@@ -11,8 +11,7 @@ namespace PdfAutoViewer.UI;
 ///     instead of stacking new ones (see <see cref="AddError"/>).
 ///   • Plain-language message for the operator, plus the technical detail in a
 ///     read-only box that "Copy error" puts on the clipboard for support.
-///   • Text follows the preferred language: Spanish when SPA is selected,
-///     English otherwise (ENG or "Any").
+///   • Text follows the interface language independently of document selection.
 /// </summary>
 public sealed class ErrorPopupForm : Form
 {
@@ -23,7 +22,8 @@ public sealed class ErrorPopupForm : Form
     private static readonly Color Dark = Color.FromArgb(26, 26, 46);
     private static readonly Color Red  = Color.FromArgb(192, 57, 43);
 
-    private readonly bool _spanish;
+    private readonly AppSettings _settings;
+    private bool _spanish => UiText.IsSpanish(_settings);
     private readonly List<PdfError> _errors = new();
 
     private readonly PictureBox _icon;
@@ -35,9 +35,9 @@ public sealed class ErrorPopupForm : Form
     private readonly Panel _buttonRow;
     private readonly Button _copyButton;
 
-    public ErrorPopupForm(bool spanish)
+    public ErrorPopupForm(AppSettings settings)
     {
-        _spanish = spanish;
+        _settings = settings;
 
         Text            = "Philips Document Flow (PDF)";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -83,7 +83,7 @@ public sealed class ErrorPopupForm : Form
 
         _detailCaption = new Label
         {
-            Text      = spanish ? "Detalle del error:" : "Error details:",
+            Text      = _spanish ? "Detalle del error:" : "Error details:",
             Font      = new Font("Segoe UI", 9f),
             ForeColor = Color.Gray,
             AutoSize  = true,
@@ -105,7 +105,7 @@ public sealed class ErrorPopupForm : Form
 
         _copyButton = new Button
         {
-            Text     = spanish ? "Copiar error" : "Copy error",
+            Text     = _spanish ? "Copiar error" : "Copy error",
             Font     = new Font("Segoe UI", 12f),
             Size     = new Size(160, 46),
             Location = new Point(0, 0),
@@ -114,7 +114,7 @@ public sealed class ErrorPopupForm : Form
 
         var okButton = new Button
         {
-            Text         = spanish ? "Aceptar" : "OK",
+            Text         = _spanish ? "Aceptar" : "OK",
             Font         = new Font("Segoe UI", 12f, FontStyle.Bold),
             DialogResult = DialogResult.OK,
             Size         = new Size(160, 46),
@@ -131,6 +131,13 @@ public sealed class ErrorPopupForm : Form
 
         // Focus "OK" rather than the text box, so Enter closes the window.
         Shown += (_, _) => okButton.Focus();
+        UiText.Bind(_settings, this, () =>
+        {
+            _detailCaption.Text = UiText.Get(_settings, "Detalle del error:", "Error details:");
+            _copyButton.Text = UiText.Get(_settings, "Copiar error", "Copy error");
+            okButton.Text = UiText.Get(_settings, "Aceptar", "OK");
+            if (_errors.Count > 0) RefreshErrors();
+        });
     }
 
     /// <summary>
@@ -140,6 +147,12 @@ public sealed class ErrorPopupForm : Form
     public void AddError(PdfError error)
     {
         _errors.Add(error);
+        RefreshErrors();
+    }
+
+    private void RefreshErrors()
+    {
+        var error = _errors[0];
 
         if (_errors.Count == 1)
         {
@@ -211,7 +224,6 @@ public sealed class ErrorPopupForm : Form
             Environment.NewLine +
             _detailBox.Text;
 
-        string original = _spanish ? "Copiar error" : "Copy error";
         try
         {
             Clipboard.SetText(text);
@@ -228,7 +240,7 @@ public sealed class ErrorPopupForm : Form
         reset.Tick += (_, _) =>
         {
             reset.Dispose();
-            if (!IsDisposed) _copyButton.Text = original;
+            if (!IsDisposed) _copyButton.Text = UiText.Get(_settings, "Copiar error", "Copy error");
         };
         reset.Start();
     }

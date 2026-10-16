@@ -1,5 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using PdfAutoViewer.Core;
 
 namespace PdfAutoViewer.UI;
 
@@ -18,8 +19,8 @@ namespace PdfAutoViewer.UI;
 ///     and reports the error (there is NO Edge fallback by design).
 ///     Navigation success is NOT gated: rendering a local PDF with the runtime
 ///     present always works, and gating on it caused false failures.
-///   • ONE shared CoreWebView2Environment for every window; a prewarmed hidden
-///     instance keeps the browser process alive so each viewer opens fast.
+///   • Each STA viewer creates its own CoreWebView2Environment; a shared user-data
+///     folder and prewarmed hidden instance keep the browser process available.
 ///
 /// Each viewer runs on its own STA thread with its own message loop, so the
 /// lifecycle manager's background task simply blocks until the window closes.
@@ -35,8 +36,7 @@ public sealed class PdfViewerForm : Form
     private readonly string _pdfPath;
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
 
-    // Pop-ups in Spanish when SPA is the preferred language; English otherwise.
-    private readonly bool _spanish;
+    private readonly AppSettings _settings;
 
     // Cancelled to close the window (better version arrived, or app exit).
     private readonly CancellationToken _closeToken;
@@ -143,10 +143,10 @@ public sealed class PdfViewerForm : Form
 
     // ── Viewer window ──────────────────────────────────────────────────────
 
-    private PdfViewerForm(string pdfPath, bool spanish, CancellationToken closeToken)
+    private PdfViewerForm(string pdfPath, AppSettings settings, CancellationToken closeToken)
     {
         _pdfPath    = pdfPath;
-        _spanish    = spanish;
+        _settings   = settings;
         _closeToken = closeToken;
 
         Text          = Path.GetFileName(pdfPath);
@@ -216,7 +216,7 @@ public sealed class PdfViewerForm : Form
             _warnTimer!.Stop();
 
             // Owned by this viewer: stays above it and closes together with it.
-            var popup = new ClosingWarningForm(Path.GetFileName(_pdfPath), closeAtUtc, _spanish);
+            var popup = new ClosingWarningForm(Path.GetFileName(_pdfPath), closeAtUtc, _settings);
             popup.FormClosed += (_, _) => popup.Dispose();
             popup.Show(this);
         };
@@ -249,10 +249,10 @@ public sealed class PdfViewerForm : Form
     /// version replaced it, or the app exits), or by the 20-minute limit.
     /// Returns null on success, or an error message if the viewer could not
     /// start (the lifecycle then keeps the file; there is no Edge fallback).
-    /// <paramref name="spanish"/> selects the language of the pop-ups.
+    /// <paramref name="settings"/> selects the interface language of the pop-ups.
     /// <paramref name="closedByTimeLimit"/> tells whether the 20-minute limit closed it.
     /// </summary>
-    public static string? ShowAndWait(string pdfPath, CancellationToken ct, bool spanish,
+    public static string? ShowAndWait(string pdfPath, CancellationToken ct, AppSettings settings,
                                       out bool closedByTimeLimit)
     {
         closedByTimeLimit = false;
@@ -268,7 +268,7 @@ public sealed class PdfViewerForm : Form
         {
             try
             {
-                using var form = new PdfViewerForm(pdfPath, spanish, ct);
+                using var form = new PdfViewerForm(pdfPath, settings, ct);
 
                 // If this fires before the window has a handle, BeginInvoke
                 // throws and is ignored: InitAsync checks the token once the

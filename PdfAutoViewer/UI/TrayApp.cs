@@ -31,12 +31,23 @@ public sealed class TrayApp : ApplicationContext
         _statusForm = new StatusForm(_settings, _pdfManager.Activity);
         _statusForm.Show();
 
+        _settings.InterfaceLanguageChanged += (_, _) => RefreshTrayText();
+        RefreshTrayText();
+
         // Warm up the built-in viewer's browser process so the first PDF
         // opens instantly instead of paying the WebView2 cold start.
         PdfViewerForm.Prewarm();
     }
 
     // ── Tray icon ──────────────────────────────────────────────────────────
+
+    private void RefreshTrayText()
+    {
+        var items = _tray.ContextMenuStrip!.Items;
+        items[0].Text = UiText.Get(_settings, "● Philips Document Flow (PDF) activo", "● Philips Document Flow (PDF) active");
+        items[2].Text = UiText.Get(_settings, "Mostrar ventana", "Show window");
+        items[4].Text = UiText.Get(_settings, "Salir", "Exit");
+    }
 
     private NotifyIcon BuildTrayIcon()
     {
@@ -102,7 +113,7 @@ public sealed class TrayApp : ApplicationContext
     {
         if (_errorPopup is null || _errorPopup.IsDisposed)
         {
-            _errorPopup = new ErrorPopupForm(_settings.PreferredLanguage == LanguagePreference.SPA);
+            _errorPopup = new ErrorPopupForm(_settings);
             _errorPopup.FormClosed += (_, _) => { _errorPopup?.Dispose(); _errorPopup = null; };
             _errorPopup.AddError(error);
             _errorPopup.Show();

@@ -5,7 +5,7 @@ namespace PdfAutoViewer.UI;
 /// <summary>
 /// Main window of the application. Shows whether the download monitor is
 /// active and which folder is being watched, and lets the user choose the
-/// preferred document language — the only user-adjustable setting.
+/// preferred document language and the independent interface language.
 ///
 /// Closing the window (×) hides it instead of exiting the app.
 /// Double-clicking the tray icon brings it back.
@@ -16,9 +16,7 @@ public sealed class StatusForm : Form
 
     private Label _statusLabel = null!;
     private Label _folderLabel = null!;
-    private Label _startupLabel = null!;
     private ComboBox _langCombo = null!;
-    private readonly StartupManager _startup = new();
     private System.Windows.Forms.Timer _refreshTimer = null!;
 
     // Session activity (diagnostics / test evidence); null hides the Log button.
@@ -43,15 +41,9 @@ public sealed class StatusForm : Form
     public void RefreshDisplay()
     {
         string folder = _settings.EffectiveWatchFolder;
-        _statusLabel.Text = "● ACTIVE";
+        _statusLabel.Text = UiText.Get(_settings, "● ACTIVO", "● ACTIVE");
         _folderLabel.Text = folder.Length > 50 ? "…" + folder[^48..] : folder;
 
-        // Startup registration state, read live from the registry: visible
-        // proof (no Task Manager / admin needed) that the app will start with
-        // the user session.
-        bool registered = _startup.IsStartupEnabled();
-        _startupLabel.Text      = registered ? "✔ Auto-start: registered" : "✖ Auto-start: NOT registered";
-        _startupLabel.ForeColor = registered ? Color.FromArgb(39, 174, 96) : Color.FromArgb(192, 57, 43);
     }
 
     // ── Layout ─────────────────────────────────────────────────────────────
@@ -71,10 +63,10 @@ public sealed class StatusForm : Form
         var titleLabel = new Label
         {
             Text      = "Philips Document Flow (PDF)",
-            Font      = new Font("Segoe UI", 13f, FontStyle.Bold),
+            Font      = new Font("Segoe UI", 10.5f, FontStyle.Bold),
             ForeColor = Color.FromArgb(26, 26, 46),
             AutoSize  = true,
-            Location  = new Point(14, 14),
+            Location  = new Point(14, 7),
         };
 
         // Version is read from the assembly so it has a single source of truth
@@ -83,10 +75,10 @@ public sealed class StatusForm : Form
         var versionLabel = new Label
         {
             Text      = $"v{appVersion!.Major}.{appVersion.Minor}",
-            Font      = new Font("Segoe UI", 9f),
+            Font      = new Font("Segoe UI", 8f),
             ForeColor = Color.Silver,
             AutoSize  = true,
-            Location  = new Point(352, 18),
+            Location  = new Point(14, 27),
         };
 
         var separator = new Panel
@@ -149,7 +141,7 @@ public sealed class StatusForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font          = new Font("Segoe UI", 9f),
         };
-        _langCombo.Items.AddRange(["Any (open both)", "Spanish (_SPA)", "English (_ENG)"]);
+        _langCombo.Items.AddRange(["", "", ""]);
         _langCombo.SelectedIndex = _settings.PreferredLanguage switch
         {
             LanguagePreference.SPA => 1,
@@ -187,24 +179,44 @@ public sealed class StatusForm : Form
         };
         hideBtn.Click += (_, _) => Hide();
 
-        _startupLabel = new Label
-        {
-            Font     = new Font("Segoe UI", 8.5f),
-            AutoSize = true,
-            Location = new Point(14, 209),
-        };
-
         Controls.AddRange([titleLabel, versionLabel, separator, card,
-                           langTitle, _langCombo, hint, separator2, _startupLabel, hideBtn]);
+                           langTitle, _langCombo, hint, separator2, hideBtn]);
 
+        var interfaceSwitch = new InterfaceLanguageSwitch
+        {
+            Appearance = Appearance.Button,
+            AutoSize = false,
+            Location = new Point(294, 10),
+            Size = new Size(84, 24),
+            FlatStyle = FlatStyle.Flat,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+            ForeColor = Color.FromArgb(60, 60, 60),
+            BackColor = BackColor,
+            Checked = !UiText.IsSpanish(_settings),
+        };
+        interfaceSwitch.FlatAppearance.BorderColor = Color.FromArgb(210, 215, 220);
+        var languageTip = new ToolTip();
+        Disposed += (_, _) => languageTip.Dispose();
+        bool refreshingInterface = false;
+        interfaceSwitch.CheckedChanged += (_, _) =>
+        {
+            if (refreshingInterface) return;
+            _settings.InterfaceLanguage = interfaceSwitch.Checked
+                ? InterfaceLanguage.English : InterfaceLanguage.Spanish;
+            _settings.Save();
+        };
+        Controls.Add(interfaceSwitch);
+
+        Button? logBtn = null;
         // Small, unobtrusive diagnostics button: session activity log.
         if (_activity is not null)
         {
-            var logBtn = new Button
+            logBtn = new Button
             {
                 Text      = "Log",
-                Location  = new Point(244, 204),
-                Size      = new Size(44, 24),
+                Location  = new Point(224, 204),
+                Size      = new Size(64, 24),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(236, 240, 241),
                 ForeColor = Color.Gray,
@@ -213,13 +225,42 @@ public sealed class StatusForm : Form
             logBtn.Click += (_, _) => ShowActivityLog();
             Controls.Add(logBtn);
         }
+
+        UiText.Bind(_settings, this, () =>
+        {
+            monitorLabel.Text = UiText.Get(_settings, "Monitor de Descargas", "Downloads monitor");
+            langTitle.Text = UiText.Get(_settings, "Idioma de documentos", "Preferred document language");
+            hint.Text = UiText.Get(_settings,
+                "Si se descargan ambos idiomas, se abre el preferido.",
+                "When both languages arrive, the preferred one opens.");
+            hideBtn.Text = UiText.Get(_settings, "Ocultar ↓", "Hide ↓");
+            interfaceSwitch.Text = UiText.IsSpanish(_settings) ? "[ES] / EN" : "ES / [EN]";
+            refreshingInterface = true;
+            interfaceSwitch.Checked = !UiText.IsSpanish(_settings);
+            refreshingInterface = false;
+            interfaceSwitch.AccessibleName = UiText.Get(_settings, "Idioma de la interfaz", "Interface language");
+            interfaceSwitch.AccessibleDescription = UiText.Get(_settings,
+                "Español. Activar para cambiar a inglés.", "English. Deactivate to switch to Spanish.");
+            languageTip.SetToolTip(interfaceSwitch, UiText.Get(_settings,
+                "Idioma de la app", "App language"));
+            if (logBtn is not null) logBtn.Text = UiText.Get(_settings, "Registro", "Log");
+            // Updating item labels must not save or change the document preference.
+            _langCombo.SelectedIndexChanged -= OnLanguageChanged;
+            int selected = _langCombo.SelectedIndex;
+            _langCombo.Items[0] = UiText.Get(_settings, "Cualquiera (abrir ambos)", "Any (open both)");
+            _langCombo.Items[1] = UiText.Get(_settings, "Español (_SPA)", "Spanish (_SPA)");
+            _langCombo.Items[2] = UiText.Get(_settings, "Inglés (_ENG)", "English (_ENG)");
+            _langCombo.SelectedIndex = selected;
+            _langCombo.SelectedIndexChanged += OnLanguageChanged;
+            RefreshDisplay();
+        });
     }
 
     private void ShowActivityLog()
     {
         if (_activityForm is null || _activityForm.IsDisposed)
         {
-            _activityForm = new ActivityLogForm(_activity!);
+            _activityForm = new ActivityLogForm(_activity!, _settings);
             _activityForm.FormClosed += (_, _) => { _activityForm?.Dispose(); _activityForm = null; };
         }
         _activityForm.Show();

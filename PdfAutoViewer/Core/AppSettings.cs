@@ -4,13 +4,14 @@ using Microsoft.Win32;
 namespace PdfAutoViewer.Core;
 
 public enum LanguagePreference { Any, SPA, ENG }
+public enum InterfaceLanguage { Spanish, English }
 
 /// <summary>
 /// User configuration, persisted as JSON in:
 ///   %LOCALAPPDATA%\PdfAutoViewer\settings.json
 ///
-/// By design, the preferred document language is the ONLY user-adjustable
-/// option. Everything else is fixed:
+/// The document preference and interface language are user-adjustable.
+/// Everything else is fixed:
 ///   • The watched folder is always the system Downloads folder.
 ///   • PDFs are always opened in the built-in viewer.
 ///   • PDFs are always deleted automatically after viewing.
@@ -26,8 +27,26 @@ public sealed class AppSettings
     // ── Settings ───────────────────────────────────────────────────────────
 
     /// Preferred language when both _SPA and _ENG versions of the same document
-    /// download simultaneously. Any = open both. Only user-adjustable setting.
+    /// download simultaneously. Any = open both.
     public LanguagePreference PreferredLanguage { get; set; } = LanguagePreference.SPA;
+
+    private InterfaceLanguage _interfaceLanguage = InterfaceLanguage.Spanish;
+
+    /// Independent of the document preference. Older settings default to Spanish.
+    public InterfaceLanguage InterfaceLanguage
+    {
+        get => _interfaceLanguage;
+        set
+        {
+            var language = value == InterfaceLanguage.English
+                ? InterfaceLanguage.English : InterfaceLanguage.Spanish;
+            if (_interfaceLanguage == language) return;
+            _interfaceLanguage = language;
+            InterfaceLanguageChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public event EventHandler? InterfaceLanguageChanged;
 
     // ── Computed (fixed by design) ───────────────────────────────────────────
 

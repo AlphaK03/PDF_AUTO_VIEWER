@@ -14,14 +14,16 @@ namespace PdfAutoViewer.UI;
 public sealed class ActivityLogForm : Form
 {
     private readonly ActivityLog _log;
+    private readonly AppSettings _settings;
     private readonly ListView _list;
     private readonly Label _summary;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 1000 };
     private long _shownVersion = -1;
 
-    public ActivityLogForm(ActivityLog log)
+    public ActivityLogForm(ActivityLog log, AppSettings settings)
     {
         _log = log;
+        _settings = settings;
 
         Text          = "Session activity — Philips Document Flow (PDF)";
         Icon          = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -93,6 +95,21 @@ public sealed class ActivityLogForm : Form
         _refresh.Tick += (_, _) => RefreshList();
         _refresh.Start();
         Shown += (_, _) => RefreshList();
+        UiText.Bind(_settings, this, () =>
+        {
+            Text = UiText.Get(_settings, "Actividad de sesión — ", "Session activity — ") + UiText.AppName;
+            string[] columns = [UiText.Get(_settings, "Hora", "Time"),
+                UiText.Get(_settings, "Evento", "Event"), UiText.Get(_settings, "Archivo", "File"),
+                UiText.Get(_settings, "Detalles", "Details")];
+            for (int i = 0; i < columns.Length; i++) _list.Columns[i].Text = columns[i];
+            copyBtn.Text = UiText.Get(_settings, "Copiar", "Copy");
+            clearBtn.Text = UiText.Get(_settings, "Limpiar", "Clear");
+            hint.Text = UiText.Get(_settings,
+                "Solo en memoria: últimas 2 horas (máx. 200 eventos). Se borra al salir.",
+                "Kept in memory only: the last 2 hours (max. 200 entries). Cleared when the app closes.");
+            _shownVersion = -1;
+            RefreshList();
+        });
     }
 
     private void RefreshList()
@@ -107,7 +124,7 @@ public sealed class ActivityLogForm : Form
         _list.Items.Clear();
         foreach (var e in entries)
         {
-            var item = new ListViewItem([e.Time.ToString("HH:mm:ss"), Label(e.Kind), e.File, e.Detail])
+            var item = new ListViewItem([e.Time.ToString("HH:mm:ss"), UiText.ActivityLabel(_settings, e.Kind), e.File, UiText.ActivityDetail(_settings, e)])
             {
                 ForeColor = ColorFor(e.Kind),
             };
@@ -121,7 +138,7 @@ public sealed class ActivityLogForm : Form
     }
 
     // "Open now: 2 · Opened: 3 · Not opened: 4 · Deleted: 5"
-    private static string Summarize(List<ActivityEntry> entries)
+    private string Summarize(List<ActivityEntry> entries)
     {
         var openNow = entries
             .Where(e => e.Kind is ActivityKind.Opened or ActivityKind.Replaced
@@ -131,24 +148,14 @@ public sealed class ActivityLogForm : Form
 
         int Count(ActivityKind k) => entries.Count(e => e.Kind == k);
 
+        if (UiText.IsSpanish(_settings))
+            return $"Abiertos ahora: {openNow}  ·  Abiertos: {Count(ActivityKind.Opened)}  ·  " +
+                   $"No abiertos: {Count(ActivityKind.NotOpened)}  ·  Reemplazados: {Count(ActivityKind.Replaced)}  ·  " +
+                   $"Eliminados: {Count(ActivityKind.Deleted)}";
         return $"Open now: {openNow}  ·  Opened: {Count(ActivityKind.Opened)}  ·  " +
                $"Not opened: {Count(ActivityKind.NotOpened)}  ·  Replaced: {Count(ActivityKind.Replaced)}  ·  " +
                $"Deleted: {Count(ActivityKind.Deleted)}";
     }
-
-    private static string Label(ActivityKind kind) => kind switch
-    {
-        ActivityKind.Downloaded    => "Downloaded",
-        ActivityKind.Opened        => "Opened",
-        ActivityKind.NotOpened     => "Not opened",
-        ActivityKind.Replaced      => "Replaced",
-        ActivityKind.ClosedByUser  => "Closed by user",
-        ActivityKind.TimeLimit     => "Closed (time limit)",
-        ActivityKind.Deleted       => "Deleted",
-        ActivityKind.DeletePending => "Delete pending",
-        ActivityKind.Error         => "Error",
-        _                          => kind.ToString(),
-    };
 
     private static Color ColorFor(ActivityKind kind) => kind switch
     {
@@ -165,18 +172,18 @@ public sealed class ActivityLogForm : Form
     private void CopyToClipboard(Button button)
     {
         var lines = _log.Snapshot()
-            .Select(e => $"{e.Time:HH:mm:ss}\t{Label(e.Kind)}\t{e.File}\t{e.Detail}".TrimEnd());
+            .Select(e => $"{e.Time:HH:mm:ss}\t{UiText.ActivityLabel(_settings, e.Kind)}\t{e.File}\t{UiText.ActivityDetail(_settings, e)}".TrimEnd());
         string text = _summary.Text + Environment.NewLine + string.Join(Environment.NewLine, lines);
 
         try
         {
             Clipboard.SetText(text);
-            button.Text = "Copied ✓";
+            button.Text = UiText.Get(_settings, "Copiado ✓", "Copied ✓");
         }
-        catch { button.Text = "Retry"; return; }
+        catch { button.Text = UiText.Get(_settings, "Reintentar", "Retry"); return; }
 
         var reset = new System.Windows.Forms.Timer { Interval = 1500 };
-        reset.Tick += (_, _) => { reset.Dispose(); if (!IsDisposed) button.Text = "Copy"; };
+        reset.Tick += (_, _) => { reset.Dispose(); if (!IsDisposed) button.Text = UiText.Get(_settings, "Copiar", "Copy"); };
         reset.Start();
     }
 

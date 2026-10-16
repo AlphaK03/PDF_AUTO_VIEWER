@@ -1,3 +1,5 @@
+using PdfAutoViewer.Core;
+
 namespace PdfAutoViewer.UI;
 
 /// <summary>
@@ -14,8 +16,7 @@ namespace PdfAutoViewer.UI;
 ///         [document name]
 ///         Will close in:
 ///         4:59
-///   • Text follows the preferred language: Spanish when SPA is selected,
-///     English otherwise (ENG or "Any").
+///   • Text follows the interface language independently of document selection.
 /// </summary>
 public sealed class ClosingWarningForm : Form
 {
@@ -26,7 +27,7 @@ public sealed class ClosingWarningForm : Form
     private readonly Label _countdownLabel;
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
 
-    public ClosingWarningForm(string documentName, DateTime closeAtUtc, bool spanish)
+    public ClosingWarningForm(string documentName, DateTime closeAtUtc, AppSettings settings)
     {
         _closeAtUtc = closeAtUtc;
 
@@ -62,7 +63,7 @@ public sealed class ClosingWarningForm : Form
 
         var closesInLabel = new Label
         {
-            Text      = spanish ? "Se cerrará en:" : "Will close in:",
+            Text      = UiText.Get(settings, "Se cerrará en:", "Will close in:"),
             Font      = new Font("Segoe UI", 15f),
             ForeColor = dark,
             AutoSize  = true,
@@ -80,7 +81,7 @@ public sealed class ClosingWarningForm : Form
 
         var okButton = new Button
         {
-            Text         = spanish ? "Aceptar" : "OK",
+            Text         = UiText.Get(settings, "Aceptar", "OK"),
             Font         = new Font("Segoe UI", 12f, FontStyle.Bold),
             DialogResult = DialogResult.OK,
             Size         = new Size(160, 46),
@@ -95,6 +96,12 @@ public sealed class ClosingWarningForm : Form
 
         _tick.Tick += (_, _) => UpdateCountdown();
         _tick.Start();
+        UiText.Bind(settings, this, () =>
+        {
+            closesInLabel.Text = UiText.Get(settings, "Se cerrará en:", "Will close in:");
+            okButton.Text = UiText.Get(settings, "Aceptar", "OK");
+            StackCentered(icon, nameLabel, closesInLabel, _countdownLabel, okButton);
+        });
     }
 
     // Places the controls top to bottom, each centered horizontally, and sizes

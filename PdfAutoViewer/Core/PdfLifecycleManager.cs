@@ -214,10 +214,9 @@ public sealed class PdfLifecycleManager : IDisposable
     private bool OpenAndFinish(string pdfPath, DocumentCoordinator.Entry entry, CancellationToken ct)
     {
         using var close = CancellationTokenSource.CreateLinkedTokenSource(ct, entry.CloseSignal.Token);
-        bool spanish = _settings.PreferredLanguage == LanguagePreference.SPA;
 
         Activity.Add(pdfPath, ActivityKind.Opened);
-        string? viewerError = UI.PdfViewerForm.ShowAndWait(pdfPath, close.Token, spanish,
+        string? viewerError = UI.PdfViewerForm.ShowAndWait(pdfPath, close.Token, _settings,
                                                            out bool closedByTimeLimit);
 
         if (viewerError != null)
