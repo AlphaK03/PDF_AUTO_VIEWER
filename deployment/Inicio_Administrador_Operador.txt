@@ -1,0 +1,249 @@
+PHILIPS DOCUMENT FLOW (PDF) - PREPARACION ENTRE PERFILES
+=====================================================
+
+Documentacion actualizada: 16 de octubre de 2026. Version de ensamblado: 2.2.0.
+
+OBJETIVO
+Administrador prepara una vez; Operador no tiene que abrir ningun EXE.
+Windows inicia la app automaticamente cuando Operador inicia sesion.
+No es necesario un instalador MSI, servicio ni tarea con privilegios elevados.
+
+QUE CAMBIO
+Antes, abrir la app escribia HKCU del usuario que la ejecutaba. Abrirla como
+Administrador no registraba el inicio de Operador. Ademas, un EXE guardado en
+el perfil Administrador puede no tener permisos de lectura para Operador.
+
+Ahora, abrir el EXE publicado con Ejecutar como administrador prepara el equipo.
+Copia el EXE portable a:
+    C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe
+La ruta real depende de la ubicacion de Program Files en Windows.
+Registra esa ruta en HKLM Run, para todos los usuarios, y concede a Usuarios
+lectura y ejecucion; Administradores y SYSTEM pueden actualizar el archivo.
+
+QUE PASA CON EL EXE ORIGINAL Y LA COPIA
+-------------------------------------
+El archivo original NO se mueve, NO se elimina y NO se renombra. Permanece en
+la carpeta desde donde lo abrio Administrador (por ejemplo, su escritorio).
+Se crea otra copia con nombre fijo PdfAutoViewer.exe en la carpeta compartida,
+tanto si el original era PdfAutoViewer-fixed-x86.exe como si era Light.
+El inicio de Windows apunta a la COPIA COMPARTIDA, no al original.
+
+Ejemplo:
+    Original: C:\Users\Administrador\Desktop\PdfAutoViewer-fixed-x86.exe
+    Copia:    C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe
+    HKLM:     "C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe"
+
+Operador no necesita acceder al escritorio de Administrador. Despues de
+confirmar que la preparacion termino correctamente, el inicio ya no depende
+del archivo original. Si hace falta abrir la app manualmente, usar la copia
+compartida con doble clic normal. No ejecutar las dos versiones Fixed y Light:
+la ultima que se prepare sustituye a la copia compartida.
+
+En una actualizacion, se reemplaza la copia compartida existente. Si el EXE
+ya es la propia copia compartida, no se copia sobre si mismo. No se crea una
+nueva carpeta o copia numerada en cada inicio de sesion.
+
+La app normal nunca solicita elevacion. Si existe registro HKLM, solo lo
+consulta: no escribe HKLM, no agrega otro HKCU y no cambia su habilitacion.
+Configuracion, logs y datos WebView2 siguen en LOCALAPPDATA de cada usuario;
+el Operador no necesita escribir en Program Files.
+
+RESUMEN SEGUN COMO SE ABRA LA APP
+-------------------------------
+A) Operador o Administrador con doble clic normal, sin HKLM preparado:
+   - No copia archivos a Program Files y no pide elevacion.
+   - Registra HKCU de quien la abrio, con la ruta del EXE original.
+   - Vigila Descargas de ese mismo usuario.
+
+B) Clic derecho > Ejecutar como administrador sobre el EXE publicado nuevo:
+   - Si se abre desde el paquete, prepara/actualiza la copia compartida.
+   - Configura permisos y HKLM para todos los usuarios.
+   - Retira entradas anteriores PdfAutoViewer de perfiles que esten cargados.
+   - Muestra la confirmacion y termina el modo de preparacion.
+
+C) Uso normal despues de preparar HKLM:
+   - Windows abre la copia compartida al iniciar una sesion nueva.
+   - No pide permisos de administrador y no reescribe el inicio del Operador.
+   - Cada usuario conserva sus ajustes, logs y Descargas propios.
+   - Si Administrador inicia la copia compartida ya configurada, no se repite
+     la preparacion automaticamente solo por estar elevada.
+
+En el despliegue previsto, Operador SOLO utiliza la copia de Program Files.
+Si abre esa misma copia manualmente, funciona con sus permisos normales y
+consulta HKLM sin crear ni modificar su registro de inicio HKCU.
+Consultar HKLM no redirige un archivo abierto desde otra carpeta.
+
+Pertenecer al grupo Administradores NO equivale a ejecutar elevado: usar
+"Ejecutar como administrador" para preparar. Si Windows solicita credenciales,
+las debe proporcionar la persona autorizada para administrar el equipo.
+
+1. PREPARAR UNA SOLA VEZ CON ADMINISTRADOR
+----------------------------------------
+Usar UNO de los EXE nuevos publicados con este cambio (Fixed o Light).
+Usar los ejecutables nuevos de esta carpeta; los anteriores requerian comandos.
+Fixed incluye .NET; Light necesita .NET 8 Desktop Runtime x86.
+Ambas requieren WebView2 Runtime disponible para Operador; si se instalo
+WebView2 solo en el perfil Administrador, TI debe revisar su disponibilidad.
+
+Hacer clic derecho sobre el EXE y elegir "Ejecutar como administrador".
+Aceptar la solicitud de permisos de Windows. La app prepara todo automaticamente
+y muestra un mensaje de finalizacion. NO hace falta PowerShell ni comandos.
+
+Una cuenta administradora no siempre ejecuta las aplicaciones elevadas:
+usar la opcion "Ejecutar como administrador" para esta preparacion inicial.
+Un doble clic normal sin elevacion conserva el uso habitual por usuario.
+El argumento --prepare-machine-startup sigue disponible para herramientas de TI,
+pero no es necesario para el procedimiento normal.
+
+Una vez preparada, entrar como Operador: no tiene que abrir ningun archivo.
+La copia compartida ya configurada no repite la preparacion en cada inicio.
+Los comandos de las secciones siguientes son OPCIONALES para diagnostico de TI.
+
+Si Administrador primero abrio el EXE con doble clic normal por error, no hace
+falta borrar nada manualmente: volver a abrir ESTE EXE nuevo con clic derecho >
+Ejecutar como administrador. Preparara HKLM y retirara la entrada HKCU anterior
+de ese perfil cargado. La instancia portable ya abierta no impide prepararlo.
+Si en cambio ya esta abierta la copia compartida de Program Files durante una
+actualizacion, salir de esa copia desde la bandeja antes de actualizar.
+
+2. COMPROBAR CON ADMINISTRADOR
+-----------------------------
+Consultar el registro nativo del sistema. En Windows de 64 bits:
+    reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v PdfAutoViewer /reg:64
+
+En Windows de 32 bits:
+    reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v PdfAutoViewer /reg:32
+
+Ejemplo esperado:
+    PdfAutoViewer    REG_SZ    "C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe"
+
+Comprobar archivo y permisos:
+    Test-Path -LiteralPath 'C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe'
+    icacls.exe 'C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe'
+
+Esperado: True; Usuarios/Users tiene RX (lectura y ejecucion), mientras que
+Administradores/Administrators y SYSTEM tienen F (control total).
+Los nombres visibles dependen del idioma de Windows.
+
+La preparacion elimina entradas anteriores PdfAutoViewer de HKCU en perfiles
+cargados y la entrada HKLM de la vista alternativa para evitar rutas duplicadas.
+Solo toca valores con ese nombre. No carga perfiles de usuarios desconectados.
+
+3. INICIAR SESION COMO OPERADOR
+------------------------------
+Si Operador ya tenia una sesion abierta, cerrar sesion y volver a entrar.
+Cambiar de usuario y volver a una sesion existente NO equivale a iniciar una
+sesion nueva. La preparacion no inyecta procesos en otras sesiones abiertas.
+
+NO abrir ningun EXE manualmente. Esperar el inicio de Windows; puede demorarse.
+La app debe mostrar su ventana/icono automaticamente.
+
+Comandos desde PowerShell de Operador:
+    whoami
+    Test-Path -LiteralPath 'C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe'
+    Get-Process -Name PdfAutoViewer -ErrorAction SilentlyContinue | Select-Object Id,Path
+
+Esperado:
+    wyse-01\operador
+    True
+    Id      Path
+    4120    C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe
+
+Operador consulta HKLM con el mismo comando del paso 2, segun el sistema.
+No debe aparecer una solicitud de administrador al ejecutarse normalmente.
+
+4. REVISAR RESTOS DE UN DESPLIEGUE ANTERIOR, SI LOS HUBO
+-----------------------------------------------------
+Si Operador ya habia usado otra copia y su perfil no estaba cargado durante
+la preparacion, consultar CON EL USUARIO OPERADOR:
+    reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v PdfAutoViewer
+
+En el despliegue compartido nuevo, no es necesario que exista esta entrada.
+Si apunta a una copia antigua, TI debe retirarla UNA VEZ para evitar que esa
+copia se adelante al EXE compartido (el mutex permite una instancia por sesion).
+Tras confirmar que el HKLM del paso 2 existe y apunta al EXE compartido:
+    reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v PdfAutoViewer /f
+
+Este comando solo retira PdfAutoViewer del usuario actual; no necesita admin.
+Despues cerrar sesion y entrar otra vez. La nueva app no recreara ese HKCU
+mientras exista la entrada HKLM del equipo.
+
+Revisar Configuracion de Windows > Aplicaciones > Inicio si el usuario tenia
+la app deshabilitada. La app diaria no fuerza ni modifica ese interruptor.
+
+5. REINICIAR Y VALIDAR LA PERSISTENCIA
+------------------------------------
+Reiniciar la Wyse, entrar como Operador y comprobar el paso 3 SIN abrir la app
+manualmente. Repetir tres veces y probar un PDF prescindible: se abre y se
+elimina al cerrar el visor.
+
+Si hay filtro UWF/FBWF o imagen/perfil no persistente, TI debe conservar tanto
+Program Files\PdfAutoViewer como HKLM Run mediante su procedimiento habitual.
+Conservar el archivo pero perder el registro sigue impidiendo el inicio.
+HKLM no evita bloqueos por politicas, antivirus ni restauracion de la VM.
+
+ACTUALIZACIONES
+Cerrar la app desde la bandeja en las sesiones donde este abierta y repetir
+la preparacion con el nuevo EXE. No copiar encima mientras el archivo se use.
+No ejecutar la app compartida habitualmente como Administrador: cada usuario
+debe usarla con sus permisos normales y su propia carpeta Descargas.
+
+USO PORTABLE POR OPERADOR, SIN PREPARACION PREVIA
+----------------------------------------------
+SI: si la maquina aun no tiene el despliegue compartido, Operador puede abrir
+el EXE normalmente y usarlo para su propio perfil, sin un instalador y sin
+permisos de administrador. No es obligatorio preparar HKLM para ese uso.
+
+Se registra el inicio en HKCU de Operador con la ruta de ESE archivo. Por eso
+debe dejarlo en una carpeta que conserve y a la que siempre pueda acceder.
+Moverlo, eliminarlo o ejecutarlo desde una memoria USB que luego se retira
+puede impedir su siguiente inicio automatico. No se crea copia en Program Files.
+Otros usuarios no quedan configurados por esa apertura.
+
+Fixed incluye .NET, pero necesita WebView2 Runtime. Light necesita ademas
+.NET 8 Desktop Runtime x86. No basta con tener estas dependencias instaladas
+solo para Administrador si no estan disponibles para Operador.
+El inicio por usuario tambien depende de que HKCU persista tras el reinicio.
+
+Si mas adelante Administrador prepara la copia compartida, los siguientes
+inicios usan HKLM. Si el perfil de Operador estaba cargado, se limpia su entrada
+HKCU anterior; de lo contrario, seguir la comprobacion de migracion del paso 4.
+
+INTERFAZ Y FUNCIONAMIENTO DIARIO
+------------------------------
+Nombre de la app: Philips Document Flow (PDF), igual en ambos idiomas.
+Interfaz: Windows Forms (WinForms), C# y .NET 8; visor integrado WebView2.
+El switch pequeno ES / EN junto al titulo cambia la interfaz inmediatamente;
+al pasar el cursor muestra "Idioma de la app" / "App language".
+Espanol es el valor inicial. La eleccion se guarda para ese usuario.
+Ya no se muestra el mensaje de registro de inicio automatico en la ventana.
+Su ausencia no implica un fallo: usar las consultas de esta guia para comprobarlo.
+El selector de idioma de DOCUMENTOS es independiente del idioma de interfaz:
+SPA, ENG o cualquiera (abrir ambos). Por defecto, documentos en SPA.
+
+La app vigila Descargas, selecciona la version preferida y abre el PDF en su
+visor. A los 15 minutos muestra una advertencia y a los 20 cierra el visor.
+Al cerrar se elimina el PDF; si esta bloqueado, se reintenta en segundo plano.
+Si WebView2 no puede inicializar, conserva el PDF y muestra el error.
+Cerrar la ventana principal con X solo oculta la app. Para terminarla de verdad,
+usar el icono de bandeja > Salir / Exit.
+Solo se permite una instancia por sesion de Windows, sin bloquear otras sesiones.
+
+Archivos del usuario:
+    %LOCALAPPDATA%\PdfAutoViewer\settings.json
+    %LOCALAPPDATA%\PdfAutoViewer\app-error.log
+    %LOCALAPPDATA%\PdfAutoViewer\viewer-error.log
+    %LOCALAPPDATA%\PdfAutoViewer\WebView2
+Los logs pueden no existir cuando no ha habido errores. El historial mostrado
+en Registro / Log es temporal en memoria, no un historial permanente en disco.
+
+LIMITES DE LA VALIDACION
+Las pruebas automaticas validan la seleccion HKLM/HKCU y que el modo de equipo
+no reescriba el registro del Operador. El inicio real y los permisos efectivos
+deben comprobarse con los dos usuarios de la Wyse; no puede garantizarse desde
+otro equipo. La copia a Program Files exige preparacion administrativa inicial.
+
+Referencias:
+https://learn.microsoft.com/windows/win32/setupapi/run-and-runonce-registry-keys
+https://learn.microsoft.com/windows/win32/secbp/running-with-administrator-privileges
+https://learn.microsoft.com/windows/win32/winprog64/shared-registry-keys

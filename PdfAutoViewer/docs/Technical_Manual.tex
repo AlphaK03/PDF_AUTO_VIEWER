@@ -92,11 +92,11 @@
 PDF documents (work instructions WI / MPI)}\\[3cm]
 
 \begin{tabular}{@{}r l@{}}
-\textbf{Platform} & Microsoft Windows 10 / 11 (x64) \\[5pt]
+\textbf{Platform} & Microsoft Windows 10 / 11 (x86 / x64) \\[5pt]
 \textbf{Technology} & .NET 8 --- Windows Forms (C\#) \\[5pt]
 \textbf{Rendering engine} & Microsoft WebView2 (Chromium) \\[5pt]
 \textbf{Application version} & 2.2.0 \\[5pt]
-\textbf{Date} & June 2026 \\
+\textbf{Date} & October 16, 2026 \\
 \end{tabular}
 
 \vfill
@@ -107,523 +107,175 @@ PDF documents (work instructions WI / MPI)}\\[3cm]
 \newpage
 
 % ======================================================================
-\section{Introduction}
-% ======================================================================
-Philips Document Flow (PDF) is a Windows desktop application that automates the
-viewing of downloaded PDF documents. It runs silently in the system tray and
-watches the user's Downloads folder; when a new document appears, it opens it in a
-built-in viewer and, once the user is done reading it, deletes it automatically to
-keep the folder clean.
+\section{Purpose and technologies}
+Philips Document Flow (PDF), version 2.2.0, is a Windows desktop application for
+viewing downloaded PDFs, including WI/MPI work instructions. It uses C\#, .NET 8,
+Windows Forms and a Microsoft WebView2 PDF viewer. It watches all new PDFs in
+Downloads, not only files whose names identify work instructions.
+The status window appears at launch. Closing it with X hides it; the tray keeps
+the application alive. Exit terminates the application.
 
-The application targets environments where documents may be distributed in two
-languages, identified by a suffix in the file name:
+\section{Interface and settings}
+The product name remains Philips Document Flow (PDF) in either language.
+The interface defaults to Spanish. The compact ES / EN switch next to the title
+immediately updates the interface, tray, activity window, errors and open warnings.
+Its tooltip reads ``Idioma de la app'' or ``App language''.
+Document preference is independent: Any, SPA or ENG, default SPA.
+The startup-registration indicator has been removed from the status window.
+The ACTIVE monitor label does not verify the actual health of the watcher.
 
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item \texttt{\_SPA} --- document in Spanish.
-  \item \texttt{\_ENG} --- document in English.
-\end{itemize}
-
-The design is deliberately narrow: the system only \textbf{watches},
-\textbf{opens}, \textbf{closes after use} and \textbf{deletes} the documents. It
-performs no other action on the machine or on the user's data.
-
-% ======================================================================
-\section{Key features}
-% ======================================================================
-\begin{itemize}[leftmargin=1.4em,itemsep=3pt]
-  \item Automatic opening of downloaded PDFs, with no user intervention.
-  \item A dedicated built-in viewer based on the WebView2 (Chromium) engine.
-  \item Automatic deletion of the document when it is closed.
-  \item A 20-minute viewing limit, with a prior warning at 15 minutes.
-  \item Automatic replacement of a document by its most recent copy.
-  \item A configurable language filter when both versions are downloaded.
-  \item Type priority: the \texttt{.docx}-derived PDF (\texttt{\_docx.pdf}) takes
-        precedence over the native \texttt{.pdf} of the same document and language.
-  \item Robust download detection via file-system events and a periodic
-        backup rescan.
-  \item Its own visual identity: a blue icon with the text ``PDF'' applied to the
-        executable, the window, the taskbar and the system tray.
-  \item English user interface, as the standard for use across different plants.
-\end{itemize}
-
-% ======================================================================
-\section{System architecture}
-% ======================================================================
-The application is organized in two layers: a logic layer (\texttt{Core}) and a
-user-interface layer (\texttt{UI}). There is no permanent main window; the
-application's point of persistence is the system-tray icon.
-
-\vspace{0.4cm}
-\begin{center}
-\begin{tikzpicture}[
-  node distance=0.85cm and 1.25cm,
-  every node/.style={font=\small},
-  comp/.style={rectangle, rounded corners, draw=black, fill=white,
-               text width=3.1cm, align=center, minimum height=1.0cm},
-  ext/.style={rectangle, draw=black, dashed, fill=white, text width=2.7cm,
-              align=center, minimum height=1.0cm},
-  arr/.style={-{Stealth[length=2.4mm]}, thick}
-]
-\node[ext]  (fs)   {Downloads folder};
-\node[comp] (mon)  [right=of fs]  {FolderMonitor\\[2pt]\footnotesize watching};
-\node[comp] (life) [right=of mon] {PdfLifecycleManager\\[2pt]\footnotesize orchestration};
-\node[comp] (view) [right=of life]{PdfViewerForm\\[2pt]\footnotesize viewer (WebView2)};
-\node[comp] (tray) [below=1.3cm of mon] {TrayApp\\[2pt]\footnotesize tray};
-\node[comp] (set)  [left=of tray] {AppSettings\\[2pt]\footnotesize configuration};
-
-\draw[arr] (fs)   -- (mon);
-\draw[arr] (mon)  -- (life);
-\draw[arr] (life) -- (view);
-\draw[arr] (set)  -- (tray);
-\draw[arr] (tray) -- (mon);
-\draw[arr] (life) to[bend right=18] node[midway,below,font=\footnotesize]{events} (tray);
-\end{tikzpicture}
-\end{center}
-\vspace{0.3cm}
-
-\begin{xltabular}{\textwidth}{@{} >{\bfseries}p{5.1cm} L @{}}
-\toprule
-\normalfont\textbf{Component} & \textbf{Responsibility} \\
-\midrule
-\endfirsthead
-\toprule
-\normalfont\textbf{Component} & \textbf{Responsibility} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-Program & Entry point. Initializes the application context. \\
-TrayApp & Keeps the application alive through the tray icon and wires the components together. \\
-AppSettings & Loads and saves the user configuration in JSON format. \\
-FolderMonitor & Detects the appearance of new PDF files in the watched folder. \\
-PdfLifecycleManager & Orchestrates the full lifecycle of each detected document. \\
-PdfViewerForm & Built-in viewer based on WebView2; displays the PDF and controls its closing. \\
-StatusForm & Main window: monitor status and language selection. \\
-\bottomrule
-\end{xltabular}
-
-% ======================================================================
-\section{Processing flow}
-% ======================================================================
-Each detected document is processed in an independent background task, so that
-multiple simultaneous downloads do not block one another. The cycle consists of
-the following stages:
-
-\begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
-  \item \textbf{Detection.} The watched folder reports the appearance of a file
-        with a \texttt{.pdf} extension.
-  \item \textbf{Stabilization.} The application waits for the browser to finish
-        writing the file, checking that the size stays stable and that no process
-        holds a write lock.
-  \item \textbf{Opening.} The document is opened in the built-in viewer.
-  \item \textbf{Wait.} The cycle blocks until the window closes, whether by the
-        user, by the replacement with a more recent copy, by the language filter,
-        or by the 20-minute limit.
-  \item \textbf{Deletion.} The file is deleted safely.
-\end{enumerate}
-
-\subsection{Duplicate control and reprocessing}
-The application keeps several in-memory structures to ensure that each document is
-processed only once and that no download is lost:
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item \textbf{In progress:} paths currently being processed.
-  \item \textbf{Cooldown:} recently finished paths, to ignore late file-system
-        events.
-  \item \textbf{Handled:} paths already attended to, together with their
-        modification date, so as not to reopen a document that has not changed.
-\end{itemize}
-
-% ======================================================================
-\section{Download detection}
-% ======================================================================
-The detection of new files combines two complementary mechanisms that, together,
-guarantee that no document is left unopened.
-
-\subsection{File-system events}
-The \texttt{FolderMonitor} component uses the standard .NET
-\texttt{FileSystemWatcher} class, which immediately reports file creation and
-renaming. Browsers download to a temporary file (for example \texttt{.crdownload})
-and rename it to \texttt{.pdf} once the download completes; both cases are
-detected.
-
-\subsection{Periodic backup rescan}
-As a safety net against lost events (system buffer overflow or browser race
-conditions), a timer rescans the folder every three seconds and reconsiders any
-PDF modified within the last three minutes. The memory of already-processed
-documents prevents an open file from being reopened.
-
-% ======================================================================
-\section{Built-in viewer}
-% ======================================================================
-Documents are always opened in a dedicated viewer based on \textbf{Microsoft
-WebView2}, the Chromium PDF rendering engine shipped with Windows. The viewer has
-the following characteristics:
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item It loads local paths exclusively, via the \texttt{file://} scheme; it does
-        not navigate to Internet addresses.
-  \item Exact close detection through the window's own close event.
-  \item Fast opening: a WebView2 process is kept warm in the background so that
-        each document opens without the delay of a cold start.
-  \item Each window runs on its own thread, which allows several documents to be
-        displayed independently.
-\end{itemize}
-
-% ======================================================================
-\section{Language filtering}
-% ======================================================================
-The file name determines its language through the \texttt{\_SPA} and \texttt{\_ENG}
-suffixes. The behavior depends on how many documents are downloaded and on the
-configured preference.
-
-\begin{xltabular}{\textwidth}{@{} L L @{}}
-\toprule
-\textbf{Situation} & \textbf{Behavior} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Situation} & \textbf{Behavior} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-A single document (with or without a language suffix) & Always opens. \\
-Two documents, no preferred language & Both open. \\
-Two documents, with a preferred language & Both open and, once visible, the
-non-matching one closes automatically; the preferred language remains. \\
-\bottomrule
-\end{xltabular}
-
-\subsection{Document pairing}
-Two files are considered the same document in different languages when, after
-removing the language suffix and normalizing the separators, they share the same
-base name. For example, \texttt{D000\_H\_SPA\_Report} and
-\texttt{D000\_H\_ENG Report} are paired correctly.
-
-% ======================================================================
-\section{Document type priority}
-% ======================================================================
-In production, the same document may be downloaded in two formats: the native
-\texttt{.pdf} and the version converted from \texttt{.docx}, which the source
-system delivers as \texttt{\_docx.pdf} (the \texttt{.docx} extension becomes a
-\texttt{\_docx} suffix). Up to four files may therefore arrive: two languages
-$\times$ two types.
-
-The priority rule is applied \textbf{after} the language filter: for the same
-document and language, the \texttt{.docx}-derived copy (\texttt{\_docx.pdf}) takes
-precedence over the native \texttt{.pdf}, which is closed automatically. The rule
-is symmetric, so it works regardless of which type is downloaded first.
-
-\begin{xltabular}{\textwidth}{@{} L L @{}}
-\toprule
-\textbf{Situation} & \textbf{Behavior} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Situation} & \textbf{Behavior} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-Only the native \texttt{.pdf} & The native one opens. \\
-Only the \texttt{\_docx.pdf} & The docx-derived one opens. \\
-Both types of the same document and language & The \texttt{\_docx.pdf} remains; the native one closes. \\
-\bottomrule
-\end{xltabular}
-
-The browser copy suffix (\texttt{(1)}, \texttt{(2)}, \ldots) is stripped uniformly
-across every file-identity key. As a result, a more recent copy correctly replaces
-the open one and language pairing keeps working even when one of the files is a
-copy (e.g. \texttt{\_docx (1).pdf}).
-
-% ======================================================================
-\section{Replacement by a more recent copy}
-% ======================================================================
-If a document is already open and the user downloads a more recent copy of the
-same document in the same language (for example \texttt{report (1).pdf} while
-\texttt{report.pdf} is on screen), the application closes the previous copy's
-window and shows the new one. This way the operator always sees the most recent
-version.
-
-Because the new copy opens in a new window, the 20-minute viewing limit restarts
-automatically. The previous copy is deleted when it closes, while the copy in use
-is protected against that deletion.
-
-% ======================================================================
-\section{Viewing time limit}
-% ======================================================================
-Each document may stay open for a maximum of \textbf{20 minutes}. The control is
-as follows:
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item At \textbf{15 minutes} a notification warns that the document will close in
-        5 minutes.
-  \item At \textbf{20 minutes} the window closes automatically and the document is
-        deleted as on any close.
-\end{itemize}
-
-This time notification is the only routine notification the application raises.
-
-% ======================================================================
-\section{File deletion}
-% ======================================================================
-Deletion is restricted exclusively to the watched folder and runs after each
-document is closed. The process accounts for the usual temporary locks (antivirus
-scanning, folder synchronization, the viewer itself):
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item \textbf{Immediate retries:} each deletion is retried at growing intervals
-        for about nine seconds.
-  \item \textbf{Background cleanup:} if the file is still locked, it is recorded in
-        a pending list that is retried periodically until it completes; no file is
-        silently left undeleted.
-  \item \textbf{Re-download protection:} if a pending file changes (because it was
-        downloaded again), it is removed from the list and processed as a new
-        document, avoiding the deletion of current content.
-\end{itemize}
-
-In addition, the application recognizes the duplicate copies that browsers
-generate (for example, \texttt{document (2).pdf}) and includes them in the cleanup
-of the corresponding document.
-
-% ======================================================================
-\section{Configuration}
-% ======================================================================
-The only user-configurable option is the \textbf{preferred language}, selected
-from the application's main window. The rest of the behavior is fixed by design:
-the watched folder, the use of the built-in viewer, the automatic deletion and the
-20-minute limit.
-
-The configuration is saved in JSON format, in readable text:
-
-\begin{lstlisting}[caption={Example settings.json.}]
+Settings are stored per user in
+\ruta{\%LOCALAPPDATA\%\bs PdfAutoViewer\bs settings.json}.
+Enums are serialized as numbers. Minimal editable-settings example:
+\begin{lstlisting}
 {
-  "PreferredLanguage": "SPA"
+  "PreferredLanguage": 1,
+  "InterfaceLanguage": 0
 }
 \end{lstlisting}
+PreferredLanguage: 0 = Any, 1 = SPA, 2 = ENG.
+InterfaceLanguage: 0 = Spanish, 1 = English.
+The saved file may also include the computed EffectiveWatchFolder property;
+it does not make the watched folder configurable. Missing or corrupt settings
+fall back to defaults. Older files without InterfaceLanguage default to Spanish
+while retaining their document preference.
 
-If the file does not exist or is corrupt, the application falls back to safe
-defaults.
+\section{Shared preparation: Administrator and Operator}
+\begin{enumerate}[leftmargin=1.6em]
+\item Administrator right-clicks a new published Fixed or Light EXE and selects
+\textbf{Run as administrator}. No PowerShell command or arguments are required.
+\item The elevated process prepares a shared copy, permissions and HKLM startup,
+shows confirmation and exits preparation mode.
+\item Operator starts a new Windows session. Windows should launch the shared
+copy without Operator opening any EXE or approving elevation.
+\end{enumerate}
+Membership in Administrators is different from an elevated process token.
+Normal launch never requests elevation. Development builds with an adjacent
+application DLL do not deploy automatically. The optional
+\texttt{--prepare-machine-startup} argument remains available for IT tooling.
 
-\begin{xltabular}{\textwidth}{@{} >{\bfseries}p{3.4cm} p{2.2cm} L @{}}
-\toprule
-\normalfont\textbf{Parameter} & \textbf{Values} & \textbf{Description} \\
-\midrule
-\endfirsthead
-\toprule
-\normalfont\textbf{Parameter} & \textbf{Values} & \textbf{Description} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-PreferredLanguage & Any, SPA, ENG & Language opened when both versions are
-downloaded at once. \texttt{Any} opens both. \\
-\bottomrule
-\end{xltabular}
+\subsection{Physical copy and permissions}
+The usual destination is
+\ruta{C:\bs Program Files\bs PdfAutoViewer\bs PdfAutoViewer.exe}.
+The native Program Files directory is resolved even from an x86 process.
+The source EXE \textbf{remains unchanged}: it is not moved, deleted or renamed.
+Fixed and Light use the same destination name; the latest preparation updates
+the shared copy rather than installing a second application.
+Users receive read/execute permissions; Administrators and SYSTEM receive full
+control. Preparation compares file hashes before registering startup.
+Operator only needs the Program Files copy, not access to Administrator's profile.
 
-% ======================================================================
-\section{Data storage}
-% ======================================================================
-The application stores its data in the user's local folder, without affecting
-other users of the machine.
+\subsection{Registry and daily use}
+The PdfAutoViewer value in the native view of
+\ruta{HKLM\bs Software\bs Microsoft\bs Windows\bs CurrentVersion\bs Run}
+contains the quoted shared EXE path. The x86 application checks both registry views.
+HKLM takes precedence. Daily use reads it without writing HKLM or creating HKCU.
+If Operator manually opens the Program Files copy, it uses that same executable
+and shared startup registration, with Operator's own settings and data.
+Reading HKLM does not redirect an executable opened from a different location.
+An already-prepared shared copy does not automatically prepare again at every
+launch, including elevated launches.
 
-\begin{xltabular}{\textwidth}{@{} L p{4.2cm} @{}}
-\toprule
-\textbf{Path} & \textbf{Content} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Path} & \textbf{Content} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-\ruta{\%LOCALAPPDATA\%\bs PdfAutoViewer\bs settings.json} & User configuration. \\
-\ruta{\%LOCALAPPDATA\%\bs PdfAutoViewer\bs WebView2\bs} & Working data of the built-in viewer. \\
-\ruta{\%LOCALAPPDATA\%\bs PdfAutoViewer\bs viewer-error.log} & Viewer diagnostic log, if applicable. \\
-\ruta{\%LOCALAPPDATA\%\bs PdfAutoViewer\bs app-error.log} & Log of unhandled exceptions, if applicable. \\
-\bottomrule
-\end{xltabular}
+\subsection{Accidental normal launch and portable use}
+Without HKLM, a non-admin user can use the portable EXE: it registers startup
+under that user's HKCU with the original file path and makes no Program Files copy.
+The file must remain accessible at that path. This does not configure other users.
+If Administrator first opens it normally by mistake, running the new EXE as
+administrator later prepares HKLM and removes previous PdfAutoViewer HKCU entries
+in loaded profiles, including Administrator's. Preparation precedes the session
+mutex, so an open portable instance does not block it.
+Offline profiles are not loaded or edited; IT must check old entries there.
+A broken or disabled machine entry is reported; daily use does not replace it
+with a user-specific startup registration.
 
-% ======================================================================
-\section{System requirements}
-% ======================================================================
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item Microsoft Windows 10 or 11 (64-bit).
-  \item .NET 8 Desktop Runtime.
-  \item WebView2 Runtime (included by default on Windows 11).
-\end{itemize}
+\subsection{Updates and deployment limits}
+Close the shared application from the tray in sessions where it is open, then
+run the new package as administrator. Preparation refuses to overwrite a shared
+copy used by another process. It does not start a process inside Operator's
+already-open session. A fresh sign-in is needed to test automatic startup.
+On Wyse/VDI, IT must persist both the shared EXE and HKLM across UWF/FBWF filters,
+image restoration and policies. A persistent EXE does not prove registry persistence.
+There is no external watchdog service to restart a terminated application.
 
-% ======================================================================
-\section{Build and run}
-% ======================================================================
-The project is built with the .NET 8 SDK.
+\section{Architecture and processing flow}
+Program selects preparation or normal operation. The session-scoped
+\texttt{Local\textbackslash PdfAutoViewer\_SingleInstance} mutex allows one
+instance per session without blocking other sessions.
+TrayApp wires AppSettings, FolderMonitor, PdfLifecycleManager and the forms.
+DocumentCoordinator selects versions before their viewers are created.
+UiText updates interface text on each window's owning UI thread.
 
-\begin{lstlisting}[caption={Build and run.}]
-# Run in development mode
-dotnet run --project PdfAutoViewer/PdfAutoViewer.csproj
+\begin{enumerate}[leftmargin=1.6em]
+\item FileSystemWatcher detects PDF creation/renaming without watching subfolders.
+A backup scan every 3 seconds considers arrivals up to 3 minutes old after
+monitoring starts, with a 5-second initial margin.
+\item Each file gets a dedicated worker thread. In-progress paths, cycles finished
+less than 5 seconds ago and unchanged handled files are deduplicated.
+The version stamp is the later of creation time and modification time.
+\item Stabilization waits up to 5 minutes. For files of at least 100 bytes it
+tries opening without concurrent writers; otherwise it polls size every 150 ms
+and accepts two consecutive unchanged checks. PDF content is not validated.
+\item Versions are tracked at detection. A 400 ms grouping margin handles nearby
+arrivals. If a better version is downloading, alternatives wait for it to open
+or be released.
+\item The winning version opens; its lifecycle waits for closing and deletes it.
+Discarded versions are deleted without ever opening.
+\end{enumerate}
 
-# Build in Release mode
-dotnet build -c Release
+\section{Version selection}
+A family removes language, docx and browser-copy suffixes, normalizes whitespace
+and underscores, and includes the directory. With a language preference, ranking
+is preferred language, untagged, then other language; within each level docx wins,
+then the latest detection wins. Any uses one group per language, including untagged.
+A better later version replaces an open one. A worse version does not open if
+the better one has been selected. Reconciliation every 2 seconds can close open
+alternatives after a preference change, but cannot recover already-deleted files.
 
-# Publish a single-file executable
-dotnet publish PdfAutoViewer/PdfAutoViewer.csproj -c Release ^
-       -r win-x64 --self-contained false -o publish
+\section{Viewer, time limit and deletion}
+Each viewer has its own STA thread and WebView2 environment. They share the user's
+WebView2 folder; an invisible keeper holds the browser process warm.
+Initialization times out after 20 seconds; successful PDF rendering is not gated
+on navigation events. Initialization failure keeps the PDF and shows an error
+window; there is no Edge fallback.
+A countdown window appears after 15 minutes; the viewer closes after 20 minutes.
+Warnings follow the interface language and use ordinary windows, not tray balloons.
+Closing deletes the file and matching browser duplicates not owned by another
+active cycle. Immediate retries total about 9 seconds. Pending deletions are
+retried every 20 seconds and skip a re-download with a changed version stamp.
+
+\section{Data, diagnostics and security}
+Each user has settings.json, app-error.log, viewer-error.log and WebView2 data
+under LocalAppData. Logs are created as needed; their absence does not prove
+automatic startup. The session activity log is memory-only, at most 200 events
+within 2 hours. There is no application backend or database.
+The application navigates to local files and has no custom HTTP client or
+telemetry, but does not enforce a network block on WebView2 itself.
+Elevated preparation modifies Program Files, ACLs and startup registration;
+daily operation uses normal user privileges. Document deletion is automatic.
+
+\section{Build, distribution and validation}
+Development needs a .NET 8-compatible SDK. The target Wyse packages are x86;
+x64 publication is also available where appropriate.
+Light requires .NET 8 Desktop Runtime matching the published architecture.
+Fixed bundles .NET, using compression and native-library extraction.
+Both require WebView2 Runtime available to Operator; an Administrator-only
+dependency installation may not cover Operator.
+\begin{lstlisting}
+dotnet test PdfAutoViewer.Tests/PdfAutoViewer.Tests.csproj
+dotnet publish PdfAutoViewer/PdfAutoViewer.csproj -c Release -r win-x86 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o artifacts/light-x86
+dotnet publish PdfAutoViewer/PdfAutoViewer.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o artifacts/fixed-x86
 \end{lstlisting}
+Tests cover settings, STA interface updates, document coordination, activity,
+elevated-preparation routing, declared permissions and HKLM/HKCU precedence.
+They do not perform actual elevated preparation or simulate restarting the Wyse.
+IT must verify Operator sign-in without manual launch, effective permissions,
+persistence across three restarts and opening/deletion of a disposable PDF.
+No verified startup-time, CPU or RAM measurements are provided here. Prewarming
+reduces first-viewer startup work but keeps browser processes resident.
+Viewer/thread counts have no explicit limit; disk logs do not rotate.
 
-The \texttt{PdfAutoViewer.sln} solution can also be opened in Visual Studio 2022 or
-JetBrains Rider.
-
-\subsection{Lightweight single-file build}
-To distribute the application as a single executable of about 1.8~MB, the app and
-the WebView2 DLLs (including the native \texttt{WebView2Loader.dll}) are bundled
-inside the \texttt{.exe}, \textbf{without} embedding .NET. The target machine still
-needs the \emph{.NET~8 Desktop Runtime} and the \emph{WebView2 Runtime}. The
-\texttt{publish.bat} script runs this same command.
-
-\begin{lstlisting}[caption={Lightweight build (single file, no embedded .NET).}]
-dotnet publish PdfAutoViewer/PdfAutoViewer.csproj -c Release -r win-x64 ^
-       --self-contained false ^
-       -p:PublishSingleFile=true ^
-       -p:IncludeNativeLibrariesForSelfExtract=true ^
-       -o publish-light
-\end{lstlisting}
-
-The executable is produced at \ruta{publish-light\bs PdfAutoViewer.exe}; the
-adjacent \texttt{.xml} and \texttt{.pdb} files are not needed at runtime. For a
-fully standalone build that does \textbf{not} require .NET on the target (bundles
-the runtime, $\sim$80~MB), use \texttt{-{}-self-contained true}.
-
-\subsection{Installing the SDK without administrator privileges}
-On corporate machines without administrator rights, the .NET 8 SDK can be
-installed per-user, under \ruta{\%USERPROFILE\%\bs.dotnet}, and used by its full
-path. From the Visual Studio Code integrated terminal (PowerShell), at the project
-root:
-
-\begin{lstlisting}[caption={Running with a local SDK (no administrator).}]
-& "$env:USERPROFILE\.dotnet\dotnet.exe" run --project PdfAutoViewer
-& "$env:USERPROFILE\.dotnet\dotnet.exe" test PdfAutoViewer.Tests
-\end{lstlisting}
-
-\subsection{Versioning}
-The application version is defined once in the project file
-(\texttt{PdfAutoViewer.csproj}, the \texttt{<Version>} tag) and the status window
-reads it at runtime from the assembly. To release a new version it is enough to
-update that value; no code changes are required.
-
-The application allows a single instance per Windows session: if a copy is already
-running in the same session, a new launch closes immediately. In multi-session
-environments (VDI or multi-session hosts), each session runs its own independent
-instance.
-
-% ======================================================================
-\section{Dependencies}
-% ======================================================================
-\begin{xltabular}{\textwidth}{@{} >{\bfseries}p{5.2cm} p{2.4cm} L @{}}
-\toprule
-\normalfont\textbf{Dependency} & \textbf{Version} & \textbf{Role} \\
-\midrule
-\endfirsthead
-\toprule
-\normalfont\textbf{Dependency} & \textbf{Version} & \textbf{Role} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-.NET (Windows Desktop) & 8.0 & Execution platform. \\
-Windows Forms & 8.0 & User interface. \\
-Microsoft.Web.WebView2 & 1.0.x & Built-in viewer engine. \\
-WebView2 Runtime & System & Operating-system component. \\
-\bottomrule
-\end{xltabular}
-
-The only external package dependency is \texttt{Microsoft.Web.WebView2}; all
-dependencies are official Microsoft components.
-
-% ======================================================================
-\section{Security and privacy}
-% ======================================================================
-The application \textbf{does not establish network connections}. It includes no
-HTTP client libraries or telemetry mechanisms, and the built-in viewer loads only
-local files via the \texttt{file://} scheme. It does not collect, store or
-transmit user information or document content; from each file, only its name and
-size are read.
-
-The following table lists the operating-system resources the application uses,
-with its access level.
-
-\begin{xltabular}{\textwidth}{@{} >{\bfseries}p{4.3cm} p{2.8cm} L @{}}
-\toprule
-\normalfont\textbf{Resource} & \textbf{Access} & \textbf{Use} \\
-\midrule
-\endfirsthead
-\toprule
-\normalfont\textbf{Resource} & \textbf{Access} & \textbf{Use} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-Windows Registry & Read & Resolving the path of the user's Downloads folder. \\
-Watched folder & Read / Delete & PDF detection, size reading and deletion after use. \\
-App data folder & Read / Write & Configuration and WebView2 working data. \\
-Processes & Indirect & The WebView2 engine runs PDF rendering in its own processes managed by its runtime. \\
-Network & None & The application makes no network connections. \\
-\bottomrule
-\end{xltabular}
-
-It runs with the privileges of the user who starts it; it requires no
-administrator elevation, installs no services or drivers and changes no system
-settings. Its file operations are limited to the watched folder and its own data
-folder.
-
-% ======================================================================
-\section{Error handling and logging}
-% ======================================================================
-The application is designed to degrade gracefully:
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item If a deletion fails due to a temporary lock, it is retried in the
-        background without interrupting operation.
-  \item Relevant errors are reported through a system-tray notification, so a
-        failure does not go unnoticed.
-  \item The viewer logs initialization failures to a local diagnostic file to ease
-        support.
-  \item Unhandled exceptions are logged to a local diagnostic file; those on the
-        UI thread are caught so that a one-off error does not stop the
-        application.
-\end{itemize}
-
-% ======================================================================
-\section{Known limitations}
-% ======================================================================
-\begin{itemize}[leftmargin=1.4em,itemsep=3pt]
-  \item Language filtering is only activated when both versions are downloaded
-        almost simultaneously; downloads separated in time are treated as
-        independent documents.
-  \item Replacement by a more recent copy applies to documents of the same
-        language; a version in another language is handled through the language
-        filter.
-\end{itemize}
-
-% ======================================================================
-\section{Version history}
-% ======================================================================
-\begin{xltabular}{\textwidth}{@{} p{1.8cm} p{2.6cm} L @{}}
-\toprule
-\textbf{Version} & \textbf{Date} & \textbf{Changes} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Version} & \textbf{Date} & \textbf{Changes} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-2.2.0 & June 2026 & Type priority: the \texttt{.docx}-derived PDF (\texttt{\_docx.pdf}) takes precedence over the native \texttt{.pdf} after the language filter; uniform handling of the \texttt{(n)} copy suffix across every file-identity key; \texttt{publish.bat} produces the lightweight single-file build. \\
-2.1.0 & June 2026 & ``Philips Document Flow (PDF)'' branding; blue ``PDF'' icon on the executable, the window and the tray; fully English UI; version read from the assembly; technical manual in Spanish and English. \\
-2.0 & --- & Single built-in viewer (WebView2); minimal configuration; 20-minute viewing limit; robustness for continuous operation. \\
-\bottomrule
-\end{xltabular}
-
+Related repository guides: Resumen.md, StartupTesting.md and
+\ruta{deployment/Inicio\_Administrador\_Operador.txt}. Dist executables are
+local Git-ignored build artifacts, not part of the source distribution.
+Documentation updated October 16, 2026; assembly version remains unchanged.
 \end{document}

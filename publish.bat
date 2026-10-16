@@ -9,8 +9,8 @@ REM  Output: publish-light\PdfAutoViewer.exe
 REM    - Single ~1.8 MB file (app + WebView2 DLLs + native loader embedded)
 REM    - No console window
 REM    - Does NOT bundle .NET: requires the .NET 8 Desktop Runtime on the
-REM      target machine (pre-installed on Windows 11; available via Windows
-REM      Update on Windows 10). The WebView2 Runtime must also be present.
+REM      target machine, matching the published architecture. Do not assume
+REM      it is installed by Windows. WebView2 Runtime must also be present.
 REM
 REM  For a fully self-contained build (bundles the runtime, ~80 MB, no .NET
 REM  needed on the target): change --self-contained false  →  --self-contained true

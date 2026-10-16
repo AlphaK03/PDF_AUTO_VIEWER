@@ -1,223 +1,135 @@
-# Philips Document Flow (PdfAutoViewer): flujo de la app y casos de prueba
+# Philips Document Flow (PDF): funcionamiento y validación
 
-## 1. Qué hace
+Actualizado el 16 de octubre de 2026. Versión de ensamblado: 2.2.0.
+Referencia operativa: [preparación Administrador/Operador](deployment/Inicio_Administrador_Operador.txt).
+Manuales: [español](PdfAutoViewer/docs/Manual_Tecnico.tex) y [inglés](PdfAutoViewer/docs/Technical_Manual.tex).
 
-Es una app de bandeja del sistema (.NET 8 WinForms). Vigila la carpeta Descargas del usuario, abre cada PDF nuevo en un visor propio (WebView2) y **borra el archivo cuando se cierra el visor**. Si llegan versiones del mismo documento en varios idiomas (`_SPA`/`_ENG`), en PDF nativo y en PDF generado desde Word (`_docx.pdf`), o si llega una copia más nueva (`(1)`, `(2)`), decide cuál se queda abierta.
+## Aplicación e interfaz
 
-## 2. Flujo completo
+Aplicación Windows en C#, .NET 8 y Windows Forms, con visor PDF WebView2.
+Vigila todos los PDF nuevos de Descargas del usuario, abre la versión seleccionada
+y elimina los archivos al terminar la consulta. No necesita backend ni base de datos.
 
-### 2.1 Arranque ([Program.cs](PdfAutoViewer/Program.cs))
+- Nombre fijo: **Philips Document Flow (PDF)**.
+- Interfaz predeterminada: **Español**. El switch pequeño ES / EN junto al título
+  cambia los textos al momento, incluidos bandeja, historial, errores y advertencias.
+  Su tooltip dice «Idioma de la app» / «App language».
+- Preferencia de documentos independiente: SPA (predeterminada), ENG o Any.
+- Las preferencias se guardan por usuario. Un ajuste antiguo sin idioma de interfaz
+  comienza en Español y conserva el idioma de documentos.
+- La ventana principal ya no muestra el mensaje de registro de inicio automático.
+- X y Ocultar esconden la ventana; **Salir** en la bandeja termina la app.
 
-1. **Una sola instancia por sesión de Windows** (mutex `Local\PdfAutoViewer_SingleInstance`). Si ya hay una abierta en la sesión, la segunda termina sin avisar.
-2. Registra manejadores de excepciones globales. Los errores se escriben en `%LOCALAPPDATA%\PdfAutoViewer\app-error.log`.
-3. `StartupManager.EnableStartup()` escribe la ruta del `.exe`, entre comillas, en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\PdfAutoViewer`. **Lo hace en cada arranque.**
-4. `TrayApp` ([TrayApp.cs](PdfAutoViewer/UI/TrayApp.cs)):
-   - Carga `settings.json`. Si falta o está corrupto, usa los valores por defecto (idioma preferido = **SPA**).
-   - Crea el icono de bandeja con el menú "Show window" / "Exit".
-   - Arranca `FolderMonitor` sobre la carpeta Descargas real (leída del registro, con `%USERPROFILE%\Downloads` como respaldo).
-   - Muestra `StatusForm`.
-   - Hace `PdfViewerForm.Prewarm()`: una ventana WebView2 invisible que mantiene caliente el proceso del navegador.
+## Inicio según el usuario y los permisos
 
-### 2.2 Detección ([FolderMonitor.cs](PdfAutoViewer/Core/FolderMonitor.cs))
+| Situación | Resultado |
+|---|---|
+| Apertura normal sin HKLM preparado | Registra HKCU del usuario actual con la ruta original; no copia a Program Files ni pide elevación. |
+| EXE publicado nuevo con «Ejecutar como administrador» | Prepara/actualiza copia compartida, permisos y HKLM. No requiere PowerShell. |
+| Operador inicia una sesión nueva después de preparar | Windows debe abrir la copia compartida con permisos normales. |
+| Operador abre manualmente esa copia de Program Files | Consulta HKLM; no crea ni modifica su entrada de inicio HKCU. |
+| Copia compartida ya registrada, abierta elevada | No repite automáticamente la preparación. |
+| Build de desarrollo con DLL adyacente, abierto elevado | No despliega automáticamente. |
 
-- `FileSystemWatcher` sobre `*.pdf` escucha dos eventos:
-  - **Created**: el archivo aparece directamente.
-  - **Renamed**: la descarga termina y `.crdownload` pasa a `.pdf`.
-- **Re-escaneo cada 3 s** como red de seguridad. Vuelve a disparar los PDF modificados en los últimos 3 min y después del arranque (con 5 s de margen). Por eso los PDF que ya estaban antes de arrancar **no** se abren.
-- Si el watcher se desborda (error), re-escanea en ese momento.
-- No vigila subcarpetas.
+La ruta habitual es `C:\Program Files\PdfAutoViewer\PdfAutoViewer.exe`; se resuelve
+Program Files nativo del equipo. **El EXE original permanece donde estaba**: no se
+mueve ni se elimina. HKLM apunta a la copia compartida; Operador no necesita acceder
+al perfil Administrador. Fixed y Light usan el mismo nombre de destino; preparar
+otro paquete actualiza esa copia, no crea una segunda instalación.
 
-### 2.3 Programación y deduplicación ([PdfLifecycleManager.cs](PdfAutoViewer/Core/PdfLifecycleManager.cs), `Schedule`)
+Usuarios tiene lectura/ejecución; Administradores y SYSTEM tienen control total.
+La preparación compara hashes antes de registrar el inicio. Cerrar las copias
+compartidas abiertas antes de actualizarlas. No se detienen visores por la fuerza.
 
-Un evento se descarta en tres casos:
+Si Administrador abrió normalmente primero, basta con volver a abrir el EXE nuevo
+con **Ejecutar como administrador**. Se prepara HKLM y se retira su entrada HKCU
+anterior en el perfil cargado. La preparación ocurre antes del mutex, por lo que
+una instancia portable abierta no la bloquea. Perfiles desconectados con entradas
+previas necesitan la revisión indicada en la guía. No se cargan sus hives automáticamente.
 
-- La ruta ya se está procesando (`_inProgress`).
-- Terminó hace menos de 5 s (`_cooldown`).
-- Ya se manejó y su `LastWriteTime` no cambió (`_handled`). Una re-descarga cambia la fecha, así que sí se procesa.
+La app consulta ambas vistas HKLM desde x86. Un HKLM roto/deshabilitado se informa;
+no se sustituye silenciosamente por HKCU. La configuración compartida se consulta
+sin escrituras durante el uso diario. En modo portable sin HKLM, HKCU se refresca
+y se puede retirar su marcador deshabilitado.
 
-Cada PDF corre en su propia `Task`.
+La preparación no abre procesos en una sesión ajena ya abierta: Operador debe
+iniciar una sesión nueva. Cada sesión tiene una instancia mediante el mutex
+`Local\PdfAutoViewer_SingleInstance`. No hay supervisor que reinicie un proceso caído.
 
-### 2.4 Ciclo de vida de un PDF
+## Detección y ciclo del PDF
 
-1. **Estabilización** (hasta 5 min, sondeo cada 150 ms):
-   - Si el archivo desaparece, el ciclo no se completa y no aplica cooldown. Esto cubre el placeholder de 0 bytes de Edge.
-   - Con 100 bytes o más: si se puede abrir con `FileShare.Read`, la descarga está lista. Si no, espera a que el tamaño no cambie en 2 lecturas seguidas.
-   - Por debajo de 100 bytes nunca se considera listo, y a los 5 min se abandona.
-2. **Apertura**: `PdfViewerForm.ShowAndWait` ([PdfViewerForm.cs](PdfAutoViewer/UI/PdfViewerForm.cs)) crea un hilo STA con su ventana maximizada, que toma el foco. El hilo de fondo se queda bloqueado hasta que la ventana se cierra.
-3. **Inicialización de WebView2** con timeout de 20 s. Si falla:
-   - Se registra en `%LOCALAPPDATA%\PdfAutoViewer\viewer-error.log`.
-   - Aparece un globo de error.
-   - **El archivo NO se borra**. No hay alternativa con Edge, por diseño.
-4. **Reconciliación**, al quedar lista cada ventana. Se aplican tres reglas en este orden:
+1. `FolderMonitor` usa eventos Created/Renamed de `FileSystemWatcher` y barrido cada
+   3 s; no observa subcarpetas. Considera archivos recientes de hasta 3 min desde el
+   arranque con margen de 5 s, no un inventario general de archivos anteriores.
+2. `Schedule` deduplica rutas en proceso, ciclos terminados hace menos de 5 s y
+   archivos ya manejados sin cambio. La marca de versión es el máximo de creación
+   y modificación. Cada ciclo usa un hilo dedicado.
+3. `WaitForStability` espera hasta 5 min: con 100 bytes intenta abrir sin escritores;
+   si hay bloqueo, sondea cada 150 ms y acepta dos tamaños consecutivos estables.
+   No comprueba el contenido del PDF.
+4. `DocumentCoordinator` registra desde la detección y agrupa durante 400 ms. La
+   familia elimina idioma, docx y sufijo de copia `(n)`, normaliza separadores e
+   incluye directorio. Prioridad: **idioma preferido → sin etiqueta → otro idioma**;
+   dentro de cada nivel, **docx → nativo**, y después **detección más reciente**.
+   Any crea un grupo por idioma, incluido el grupo sin etiqueta.
+5. Se decide antes de abrir: las versiones descartadas se borran sin visor. Una
+   mejor que llega después reemplaza la abierta; si sigue descargándose, la otra
+   espera. Reconciliación cada 2 s puede cerrar alternativas al cambiar preferencia,
+   pero no recupera archivos ya eliminados.
+6. Cada visor tiene hilo STA y entorno propios. Comparten datos WebView2 del usuario;
+   un visor invisible mantiene caliente el navegador. Inicialización: máximo 20 s.
+   No se valida éxito del renderizado por eventos de navegación. Si falla iniciar
+   WebView2, conserva el PDF y muestra error, sin fallback Edge.
+7. Aviso a los 15 min y cierre a los 20, mediante ventanas en el idioma de interfaz.
+   Al cerrar se elimina el PDF y duplicados no procesados por otros ciclos.
+   Reintentos inmediatos: unos 9 s; cola pendiente cada 20 s, protegida frente a
+   redescargas con marca de versión diferente.
 
-| # | Regla | Clave | Resultado |
-|---|---|---|---|
-| 1 | Copia más nueva | `DocumentKey` (sin `(n)`, conserva el idioma) | La ventana nueva cierra las anteriores del mismo documento |
-| 2 | Idioma (solo si la preferencia ≠ Any y el archivo tiene idioma) | `PairingKey` (sin `(n)` ni `_SPA/_ENG`) | El preferido cierra al no preferido; el no preferido se cierra solo si ya está abierto el preferido |
-| 3 | Tipo docx | `TypeGroupKey` (sin `_docx` ni `(n)`) | `_docx.pdf` gana sobre el `.pdf` nativo del mismo documento e idioma |
+## Datos, dependencias y distribución
 
-5. **Límite de visualización**: a los **15 min** sale un globo de advertencia (la única notificación rutinaria). A los **20 min** la ventana se cierra sola.
-6. **Borrado** al cerrarse la ventana, sea por el usuario, por una regla o por el límite de tiempo:
-   - Se borra el archivo y sus duplicados `nombre (n).pdf`, excepto los que otra tarea esté procesando.
-   - Hasta 5 reintentos (~9 s).
-   - Si sigue bloqueado (Defender, OneDrive), pasa a una cola que el **janitor** reintenta cada 20 s. No borra el archivo si fue reemplazado por una descarga nueva.
+En `%LOCALAPPDATA%\PdfAutoViewer`: settings.json, app-error.log, viewer-error.log y
+WebView2. Datos independientes para Administrador y Operador. Los logs pueden no
+existir si no hubo errores; no prueban por sí solos el inicio automático.
+El historial Registro/Log está en memoria: máximo 200 eventos durante 2 h.
 
-### 2.5 Interfaz
+Fixed incluye .NET. Light requiere .NET 8 Desktop Runtime de la misma arquitectura
+del EXE (x86 en las Wyse objetivo). Ambas necesitan WebView2 disponible para Operador.
+Una instalación de dependencias solo para Administrador puede no cubrir a Operador.
+Los EXE de `dist` son artefactos locales ignorados por Git; no se incluyen en commits.
+Ver [README](PdfAutoViewer/README.md) para comandos de publicación.
 
-- **StatusForm** ([StatusForm.cs](PdfAutoViewer/UI/StatusForm.cs)):
-  - Muestra "● ACTIVE" y la carpeta vigilada.
-  - Tiene un combo de idioma (Any / SPA / ENG) que guarda `settings.json` al instante.
-  - Cerrar con la × solo la oculta.
-- **Bandeja**:
-  - Doble clic o "Show window" vuelve a mostrar la ventana.
-  - "Exit" detiene el monitor, cancela las tareas y sale.
-- **Globos**: solo para la advertencia de 15 min (`warning`) y para errores (`error`). Los eventos detected, opened y deleted no notifican nada.
+## Validación
 
-## 3. Casos de prueba
+```powershell
+dotnet test PdfAutoViewer.Tests/PdfAutoViewer.Tests.csproj
+```
 
-### A. Arranque e instancia
+xUnit cubre idioma/persistencia, actualización de ventanas en STA, coordinación
+de variantes y llegadas, historial, decisión de preparación elevada, permisos
+declarados, formato del comando y prioridad HKLM/HKCU sin escribir el registro real
+en los tests de startup. `e2e/Run-SelectionTests.ps1` prueba selección y limpieza con
+ventanas reales; no sustituye la prueba de cierre de sesión/reinicio.
 
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| A1 | Primer arranque sin `settings.json` | Idioma = Spanish (_SPA); se muestran la ventana y el icono |
-| A2 | Lanzar una segunda instancia en la misma sesión | La segunda termina sin UI; solo queda un icono |
-| A3 | Dos sesiones distintas (RDP/VDI) | Cada sesión tiene su propia instancia |
-| A4 | `settings.json` corrupto | Arranca con los valores por defecto, sin error |
-| A5 | Revisar `HKCU\...\Run\PdfAutoViewer` después de arrancar | Ruta del exe entre comillas |
-| A6 | Borrar la entrada de Run y relanzar a mano | Se vuelve a crear (comportamiento actual, ver §5) |
-| A7 | Cerrar sesión y volver a iniciarla | La app arranca sola |
-| A8 | Carpeta Descargas movida (p. ej. a D:\) | Vigila la carpeta real, que aparece en StatusForm |
-| A9 | PDFs que ya estaban en Descargas antes de arrancar | **No** se abren |
+| Prueba manual | Resultado esperado |
+|---|---|
+| Primera apertura normal de Operador sin HKLM | Funciona para su perfil si dispone de dependencias; HKCU apunta al original. |
+| Preparación elevada desde el perfil Administrador | Original intacto; copia y HKLM en ubicación compartida. |
+| Apertura normal por error seguida de elevada | Migración del perfil cargado a HKLM sin limpieza manual. |
+| Sesión nueva de Operador, sin apertura manual | Proceso ejecutándose desde Program Files, sin UAC. |
+| Apertura manual de esa copia por Operador | No crea/modifica HKCU de inicio. |
+| Tres reinicios | Archivo, HKLM e inicio real persisten. |
+| PDF prescindible | Se abre y se elimina al cerrar. |
+| Cambio ES/EN con avisos abiertos | Textos cambian y la preferencia de documentos se conserva. |
 
-### B. Detección y descarga
+## Límites que deben comprobarse en destino
 
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| B1 | Descargar un PDF con Edge | Se abre en ≤ ~1–2 s, maximizado y con el foco |
-| B2 | Descargar con Chrome (`.crdownload` → `.pdf`) | Se abre una vez |
-| B3 | Copiar un PDF a Descargas con el Explorador | Se abre |
-| B4 | PDF grande o red lenta | Solo se abre al terminar la descarga, sin errores |
-| B5 | Descargar un archivo no PDF (.docx, .zip) | Se ignora |
-| B6 | Extensión en mayúsculas (`.PDF`) | Se abre |
-| B7 | PDF en una subcarpeta de Descargas | Se ignora |
-| B8 | 5 o más PDFs de documentos distintos a la vez | Se abren todos, cada uno en su ventana |
-| B9 | Archivo de menos de 100 bytes | No se abre; se abandona a los 5 min y no se borra |
-| B10 | Descarga cancelada a mitad | No se abre nada ni aparece error |
-| B11 | El mismo PDF no se reabre en bucle | Una sola ventana, aunque el re-escaneo lo vuelva a ver |
-
-### C. Visor
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| C1 | Cerrar el visor con la × | El archivo se borra de Descargas |
-| C2 | Navegación, zoom y búsqueda dentro del PDF | Funcionan (motor PDF de Chromium) |
-| C3 | Sin WebView2 Runtime (Win10 sin instalar) | Globo de error; el archivo **se conserva**; queda en `viewer-error.log` |
-| C4 | Primer PDF justo después de arrancar | Abre rápido gracias al prewarm |
-| C5 | PDF protegido con contraseña o corrupto | Documentar el comportamiento (WebView2 pide la contraseña o muestra un error; la ventana sí abre) |
-
-### D. Límite de 20 minutos
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| D1 | Dejar abierto 15 min | Globo "will close in 5 minutes" |
-| D2 | Dejar abierto 20 min | La ventana se cierra y el archivo se borra |
-| D3 | Cerrar antes de los 15 min | No aparece advertencia |
-| D4 | Llega una copia nueva a los 10 min | La nueva ventana reinicia el contador a 0 |
-
-> Los tiempos son constantes fijas (`WarnAfterMs`, `CloseAfterMs`). Para probar rápido, compila una versión con valores reducidos.
-
-### E. Copias más nuevas
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| E1 | `doc.pdf` abierto y se descarga `doc (1).pdf` | Se cierra `doc.pdf` y queda `(1)`; `doc.pdf` se borra |
-| E2 | Cerrar `doc (1).pdf` | Se borran `doc (1).pdf` y los demás `doc (n).pdf` que queden |
-| E3 | `doc_SPA.pdf` abierto y llega `doc_ENG.pdf` con preferencia Any | Ambos abiertos (distinto `DocumentKey`) |
-| E4 | Re-descargar el mismo nombre después de cerrarlo | Se abre de nuevo (fecha distinta) |
-
-### F. Idioma (preferencia SPA / ENG / Any)
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| F1 | Pref SPA, llegan `X_SPA` y `X_ENG` a la vez | Queda solo SPA; ENG se cierra **y se borra** |
-| F2 | Pref SPA, llega primero ENG y después SPA | Se cierra ENG y queda SPA |
-| F3 | Pref SPA, llega primero SPA y después ENG | ENG se cierra solo |
-| F4 | Pref SPA, llega solo `X_ENG` | Se abre ENG |
-| F5 | Pref ENG, con las mismas variantes | Simétrico a F1–F3 |
-| F6 | Pref Any, llegan los dos | Ambos abiertos |
-| F7 | Formatos: `_SPA_`, `_SPA ` (espacio), `_SPA` al final, `_spa` | Se detectan; `_SPANISH` **no** |
-| F8 | Documentos distintos con idiomas distintos | No interfieren |
-| F9 | Cambiar la preferencia con documentos abiertos | Aplica solo a las ventanas que se abran después |
-| F10 | La preferencia persiste tras reiniciar | Se lee de `settings.json` |
-| F11 | `X_SPA (1).pdf` + `X_ENG.pdf` | Se emparejan (misma `PairingKey`) |
-
-### G. Tipo docx
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| G1 | Llegan `X_SPA.pdf` y `X_SPA_docx.pdf` | Queda `_docx`; el nativo se cierra y se borra |
-| G2 | Llega primero `_docx` y después el nativo | El nativo se cierra solo |
-| G3 | `X_SPA_docx.pdf` + `X_ENG.pdf` | Son grupos distintos y el tipo no se filtra; aplica la regla de idioma |
-| G4 | Combinación de 4 archivos (SPA/ENG × nativo/docx) con pref SPA | Solo queda `X_SPA_docx` |
-| G5 | `X_docx (1).pdf` | Se reconoce como docx |
-| G6 | `reportdocx.pdf` (sin separador) | **No** es docx |
-
-### H. Borrado y bloqueos
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| H1 | Archivo bloqueado al cerrarlo (p. ej. abierto en otro programa) | Globo "locked — will keep retrying"; se borra al liberarlo (≤ 20 s) |
-| H2 | Bloqueado y re-descargado antes de que el janitor lo borre | No se borra la versión nueva por error |
-| H3 | Descargas en OneDrive | Se borra correctamente (quizá vía janitor) |
-| H4 | Duplicados `X (2).pdf` sin abrir mientras `X.pdf` se cierra | Se borran junto con `X.pdf` |
-
-### I. Interfaz y salida
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| I1 | Cerrar StatusForm con la × o con "Hide" | Se oculta y la app sigue |
-| I2 | Doble clic en el icono / "Show window" | La ventana vuelve al frente |
-| I3 | "Exit" sin documentos abiertos | El icono desaparece y el proceso termina |
-| I4 | "Exit" con documentos abiertos | Los visores se cierran; comprobar si el archivo se borra (ver §5) |
-| I5 | La versión mostrada coincide con `<Version>` del csproj | Correcto |
-
-### J. Robustez 24/7 y despliegue
-
-| ID | Caso | Resultado esperado |
-|---|---|---|
-| J1 | Uso continuo de más de 24 h con cientos de PDFs | Memoria estable; sin ventanas huérfanas |
-| J2 | Ráfaga de más de 50 PDFs (desbordamiento del watcher) | Todos procesados gracias al re-escaneo |
-| J3 | Descargas no disponible un momento | Se recupera en el siguiente barrido |
-| J4 | Builds x64 / x86 (Wyse), light y fixed | Arrancan y abren PDFs en el equipo destino |
-| J5 | Win10 sin .NET con el build fixed | Funciona |
-| J6 | Usuario sin permisos de administrador | Todo funciona (HKCU y LocalAppData) |
-
-## 4. Cobertura automática actual
-
-Hay tests xUnit en [PdfAutoViewer.Tests](PdfAutoViewer.Tests). Cubren la **lógica pura**:
-
-- Detección de idioma, `PairingKey`, `DocumentKey`, `TypeGroupKey`, `IsDocxType` y `StripNumericSuffix`.
-- Serialización de ajustes.
-- `BuildStartupValue`.
-
-**Sin tests automáticos:**
-
-- Deduplicación de `Schedule`, estabilización, borrado con duplicados y janitor.
-- Reconciliación entre ventanas.
-- Temporizadores.
-
-Todo eso depende de la interfaz o del sistema de archivos. Para cubrirlo habría que:
-
-1. Extraer la decisión de `RegisterAndReconcile` a una función pura (lista de viewers abiertos más el nuevo → cuáles cerrar), lo que permitiría testear F, G y E en unidades.
-2. Sacar los tiempos (15/20 min, 3 s, 5 s, 20 s) a parámetros.
-3. Hacer tests de integración de `PdfLifecycleManager` contra una carpeta temporal y un visor simulado.
-
-## 5. Riesgos detectados en el código (probar a propósito)
-
-1. **Carpeta Descargas inexistente**: si el valor del registro no existe, el respaldo `%USERPROFILE%\Downloads` puede no existir tampoco. En ese caso `new FileSystemWatcher(folder)` lanza una excepción dentro del constructor de `TrayApp`, y la app probablemente no arranca.
-2. **"● ACTIVE" siempre está fijo**: `StatusForm` no refleja el estado real del monitor.
-3. **La regla de idioma no depende del tiempo**: si el operador lleva 10 min leyendo `X_ENG` y alguien descarga `X_SPA`, la ventana ENG se cierra y el archivo se borra. Lo mismo pasa con la regla docx. Conviene confirmar que es lo esperado.
-4. **Los archivos descartados por las reglas se borran** aunque nadie los haya visto (por diseño, pero vale la pena validarlo con los usuarios).
-5. **"Exit" con visores abiertos**: la cancelación cierra las ventanas y la tarea de fondo intenta borrar el archivo mientras la app ya está saliendo. Hay una condición de carrera, así que el archivo puede quedar o no.
-6. **Registro de arranque**: se reescribe en cada ejecución, así que borrar la entrada de Run a mano no sirve si alguien vuelve a lanzar la app. Desactivarla desde Configuración → Inicio sí se respeta, porque usa otra clave.
-7. **Idioma por defecto SPA**: el hint dice "Any (open both)" como primera opción, pero el valor inicial es SPA.
+- UWF/FBWF, restauración de VM y políticas pueden perder/bloquear registro aunque
+  el archivo sobreviva. No abrir manualmente antes de recoger evidencia tras reinicio.
+- Si Descargas no existe al arrancar, crear el watcher puede fallar. El texto
+  ACTIVO no mide salud del monitor ni disponibilidad real de la carpeta.
+- La inicialización WebView2 correcta no demuestra que un PDF haya renderizado.
+- El cierre de la app cancela visores, pero las tareas de limpieza son de fondo:
+  comprobar archivos residuales si se sale mientras hay documentos abiertos.
+- No hay límite explícito de visores/hilos ni rotación de logs en disco.
+- No hay mediciones actuales certificadas de tiempo de arranque, CPU o RAM ni
+  validación automática de inicio entre usuarios reales de la Wyse.
