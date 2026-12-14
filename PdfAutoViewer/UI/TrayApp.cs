@@ -14,6 +14,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly FolderMonitor _monitor;
     private readonly PdfLifecycleManager _pdfManager;
     private readonly NotifyIcon _tray;
+    private readonly EdgePolicyManager _edgePolicies = new();
     private StatusForm? _statusForm;
     private ErrorPopupForm? _errorPopup;
 
@@ -25,10 +26,11 @@ public sealed class TrayApp : ApplicationContext
 
         // Wire the folder monitor to the PDF lifecycle manager
         _pdfManager = new PdfLifecycleManager(_settings, OnPdfEvent, OnPdfError);
+        _edgePolicies.ApplyAndLog(_settings, _pdfManager.Activity);
         _monitor    = new FolderMonitor(path => _pdfManager.Schedule(path));
         _monitor.Start(_settings.EffectiveWatchFolder);
 
-        _statusForm = new StatusForm(_settings, _pdfManager.Activity);
+        _statusForm = new StatusForm(_settings, _pdfManager.Activity, UndoEdgeChanges);
         _statusForm.Show();
 
         _settings.InterfaceLanguageChanged += (_, _) => RefreshTrayText();
@@ -130,7 +132,7 @@ public sealed class TrayApp : ApplicationContext
 
     private void ShowStatusForm()
     {
-        _statusForm ??= new StatusForm(_settings, _pdfManager.Activity);
+        _statusForm ??= new StatusForm(_settings, _pdfManager.Activity, UndoEdgeChanges);
         _statusForm.Show();
         _statusForm.BringToFront();
         _statusForm.Activate();
@@ -143,6 +145,8 @@ public sealed class TrayApp : ApplicationContext
         _tray.Visible = false;
         Application.Exit();
     }
+
+    private void UndoEdgeChanges() => _edgePolicies.Undo(_pdfManager.Activity);
 
     protected override void Dispose(bool disposing)
     {

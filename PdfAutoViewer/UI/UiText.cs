@@ -43,6 +43,8 @@ internal static class UiText
         ActivityKind.Deleted => Get(settings, "Eliminado", "Deleted"),
         ActivityKind.DeletePending => Get(settings, "Eliminación pendiente", "Delete pending"),
         ActivityKind.Error => Get(settings, "Error", "Error"),
+        ActivityKind.Configuration => Get(settings, "Configuración", "Configuration"),
+        ActivityKind.ConfigurationError => Get(settings, "Error de configuración", "Configuration error"),
         _ => kind.ToString(),
     };
 
@@ -51,6 +53,7 @@ internal static class UiText
         if (!IsSpanish(settings)) return entry.Detail;
         return entry.Kind switch
         {
+            ActivityKind.Configuration or ActivityKind.ConfigurationError => TranslateEdgeDetail(entry.Detail),
             ActivityKind.NotOpened when entry.Detail.StartsWith("kept instead: ") =>
                 "se conservó: " + entry.Detail[14..],
             ActivityKind.Replaced when entry.Detail.StartsWith("replaced by: ") =>
@@ -60,5 +63,17 @@ internal static class UiText
             ActivityKind.Deleted when entry.Detail == "after retry" => "tras reintento",
             _ => entry.Detail, // Preserve technical exception details verbatim.
         };
+    }
+
+    private static string TranslateEdgeDetail(string detail)
+    {
+        if (detail == "Edge downloads configured") return "Ruta de descargas de Edge fijada a la carpeta vigilada. Verificar en edge://policy.";
+        if (detail == "Edge test pop-ups configured") return "Permiso de pop-ups guardado para googlechrome.github.io. Verificar en edge://policy.";
+        if (detail == "Edge downloads disabled") return "Se deshicieron los cambios propios de descargas; se reaplicarán al reiniciar la app.";
+        if (detail == "Edge test pop-ups disabled") return "Se deshizo el permiso propio de pop-ups; se reaplicará al reiniciar la app.";
+        if (detail.StartsWith("Edge downloads error: ")) return "No se pudo fijar la carpeta de Edge: " + detail[22..];
+        if (detail.StartsWith("Edge test pop-ups error: ")) return "No se pudo permitir pop-ups de prueba: " + detail[24..];
+        if (detail.StartsWith("Edge undo error: ")) return "No se pudieron deshacer los cambios de Edge: " + detail[17..];
+        return detail;
     }
 }
