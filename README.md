@@ -37,17 +37,25 @@ la oculta; para terminar la app, usar **Salir** en la bandeja.
 
 Al iniciar, la app intenta configurar políticas obligatorias de Edge para el usuario
 actual: `DownloadDirectory` apunta a la carpeta Descargas que vigila la app,
-`PromptForDownloadLocation` se desactiva y `PopupsAllowedForUrls` añade únicamente
-`https://googlechrome.github.io`, el origen de la
+`PromptForDownloadLocation` se desactiva. El permiso de pop-ups se guarda como una
+excepción normal del perfil de Edge únicamente para `https://googlechrome.github.io`, el origen de la
 [página de prueba de pop-ups](https://googlechrome.github.io/samples/pwa-testing/pwa-popup-test/).
 El permiso corresponde a ese origen, no a todos los sitios ni únicamente a una ruta.
 No se modifica la ubicación de Descargas de Windows ni se abre el navegador al iniciar.
 
 La operación es silenciosa: resultados e impedimentos aparecen solo en **Registro**.
+El permiso de pop-ups no usa ni sustituye la lista corporativa `PopupsAllowedForUrls`.
+Para evitar que Edge sobrescriba su archivo de preferencias, la app espera a que
+todos los procesos de Edge de la sesión se cierren; reintenta cada tres segundos.
+Lo mismo se aplica al botón Deshacer. Si Edge permanece en segundo plano o con
+Inicio rápido, el ajuste seguirá pendiente hasta que se cierre completamente.
+Se usa el perfil indicado por `profile.last_used` en `Local State`, o `Default`.
+Se conserva el permiso anterior del sitio para poder restaurarlo al deshacer.
 Si Windows deniega la escritura o existe una política incompatible de TI, la app no
 la sobrescribe ni solicita elevación. Guardar una política en el Registro no demuestra
 que Edge la haya aceptado: comprobar `edge://policy`, recargar las políticas o reiniciar
-Edge y probar el bloqueo de la carpeta y las ventanas emergentes. Los perfiles de Edge
+Edge y probar el bloqueo de la carpeta. El permiso de pop-ups se comprueba en la
+configuración de permisos del sitio y en la página de prueba. Los perfiles de Edge
 con cuenta personal Microsoft pueden no admitir estas políticas.
 
 El botón temporal **Deshacer cambios de Edge** elimina únicamente los valores creados

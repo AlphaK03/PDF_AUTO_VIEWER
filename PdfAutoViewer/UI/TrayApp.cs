@@ -14,7 +14,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly FolderMonitor _monitor;
     private readonly PdfLifecycleManager _pdfManager;
     private readonly NotifyIcon _tray;
-    private readonly EdgePolicyManager _edgePolicies = new();
+    private readonly EdgeConfiguration _edgeConfiguration;
     private StatusForm? _statusForm;
     private ErrorPopupForm? _errorPopup;
 
@@ -26,7 +26,8 @@ public sealed class TrayApp : ApplicationContext
 
         // Wire the folder monitor to the PDF lifecycle manager
         _pdfManager = new PdfLifecycleManager(_settings, OnPdfEvent, OnPdfError);
-        _edgePolicies.ApplyAndLog(_settings, _pdfManager.Activity);
+        _edgeConfiguration = new EdgeConfiguration(_pdfManager.Activity);
+        _edgeConfiguration.Start(_settings);
         _monitor    = new FolderMonitor(path => _pdfManager.Schedule(path));
         _monitor.Start(_settings.EffectiveWatchFolder);
 
@@ -146,12 +147,13 @@ public sealed class TrayApp : ApplicationContext
         Application.Exit();
     }
 
-    private void UndoEdgeChanges() => _edgePolicies.Undo(_pdfManager.Activity);
+    private void UndoEdgeChanges() => _edgeConfiguration.Undo();
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _edgeConfiguration.Dispose();
             _monitor.Dispose();
             _pdfManager.Dispose();
             _tray.Dispose();

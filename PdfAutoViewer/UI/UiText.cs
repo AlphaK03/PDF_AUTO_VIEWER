@@ -67,6 +67,13 @@ internal static class UiText
 
     private static string TranslateEdgeDetail(string detail)
     {
+        if (detail == "Edge test pop-up permission waiting for Edge to close completely.") return "Pop-ups de prueba: esperando a que Edge se cierre por completo para guardar el permiso.";
+        if (detail.StartsWith("Edge test pop-up permission allowed in profile ")) return "Pop-ups permitidos solo para googlechrome.github.io en el perfil de Edge.";
+        if (detail == "Edge test pop-up permission reverted; reapplies on app restart.") return "Permiso de pop-ups de prueba restaurado; se reaplicará al reiniciar la app.";
+        if (detail == "Edge pop-up permission unchanged; no app-owned change.") return "No había un permiso de pop-ups creado por la app que deshacer.";
+        if (detail == "Edge test pop-up permission changed manually; preserved.") return "El permiso de pop-ups cambió manualmente; se conserva sin sobrescribirlo.";
+        const string permissionError = "Edge test pop-up permission error: ";
+        if (detail.StartsWith(permissionError)) return "No se pudo guardar el permiso de pop-ups de prueba: " + detail[permissionError.Length..];
         if (detail == "Edge downloads configured") return "Ruta de descargas de Edge fijada a la carpeta vigilada. Verificar en edge://policy.";
         if (detail == "Edge test pop-ups configured") return "Permiso de pop-ups guardado para googlechrome.github.io. Verificar en edge://policy.";
         if (detail == "Edge downloads disabled") return "Se deshicieron los cambios propios de descargas; se reaplicarán al reiniciar la app.";
