@@ -11,8 +11,6 @@ public enum ActivityKind
     Deleted,        // removed from Downloads
     DeletePending,  // locked by another process; retried in the background
     Error,          // the document could not be opened
-    Configuration,
-    ConfigurationError,
 }
 
 public sealed record ActivityEntry(DateTime Time, string File, ActivityKind Kind, string Detail);

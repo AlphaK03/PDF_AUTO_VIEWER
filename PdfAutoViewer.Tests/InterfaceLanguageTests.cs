@@ -22,7 +22,7 @@ public class InterfaceLanguageTests
 
             Assert.Equal(new Size(390, 232), status.ClientSize);
             Assert.Equal(UiText.AppName, status.Text);
-            var toggle = Assert.Single(status.Controls.OfType<InterfaceLanguageSwitch>());
+            var toggle = Assert.Single(status.Controls.OfType<CheckBox>());
             Assert.Equal(new Size(84, 24), toggle.Size);
             var title = Assert.Single(status.Controls.OfType<Label>(), label => label.Text == UiText.AppName);
             Assert.True(title.Right + 6 <= toggle.Left, "The interface switch must not overlap the title");
@@ -58,38 +58,6 @@ public class InterfaceLanguageTests
         Assert.Equal("technical detail", UiText.ActivityDetail(settings, entry with { Kind = ActivityKind.Error, Detail = "technical detail" }));
         settings.InterfaceLanguage = InterfaceLanguage.English;
         Assert.Equal(entry.Detail, UiText.ActivityDetail(settings, entry));
-    }
-
-    [Fact]
-    public void TemporaryUndoButton_IsTheOnlyEdgeControl_AndFitsExistingWindow()
-    {
-        RunSta(() =>
-        {
-            int clicks = 0;
-            var settings = new AppSettings();
-            using var form = new StatusForm(settings, new ActivityLog(), () => clicks++);
-            form.Show();
-            var button = Assert.Single(form.Controls.OfType<Button>(), x => x.Name == "UndoEdgeChanges");
-            Assert.Equal("Deshacer cambios de Edge", button.Text);
-            Assert.Equal(new Size(390, 232), form.ClientSize);
-            Assert.Single(form.Controls.OfType<CheckBox>());
-            Assert.True(button.Right < 224);
-            button.PerformClick();
-            Assert.Equal(1, clicks);
-            var capture = Environment.GetEnvironmentVariable("PDF_VIEWER_UI_CAPTURE_DIR");
-            if (!string.IsNullOrEmpty(capture))
-            {
-                Directory.CreateDirectory(capture);
-                foreach (var language in new[] { InterfaceLanguage.Spanish, InterfaceLanguage.English })
-                {
-                    settings.InterfaceLanguage = language;
-                    form.Refresh();
-                    using var bitmap = new Bitmap(form.Width, form.Height);
-                    form.DrawToBitmap(bitmap, form.ClientRectangle with { Width = form.Width, Height = form.Height });
-                    bitmap.Save(Path.Combine(capture, "edge-demo-" + language + ".png"));
-                }
-            }
-        });
     }
 
     private static void RunSta(Action action)

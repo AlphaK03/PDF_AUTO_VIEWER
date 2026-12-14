@@ -30,9 +30,6 @@ public sealed class AppSettings
     /// download simultaneously. Any = open both.
     public LanguagePreference PreferredLanguage { get; set; } = LanguagePreference.SPA;
 
-    public bool LockEdgeDownloadsOnStartup { get; set; } = true;
-    public bool AllowEdgeTestPopupsOnStartup { get; set; } = true;
-
     private InterfaceLanguage _interfaceLanguage = InterfaceLanguage.Spanish;
 
     /// Independent of the document preference. Older settings default to Spanish.

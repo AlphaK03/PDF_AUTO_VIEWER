@@ -13,7 +13,6 @@ namespace PdfAutoViewer.UI;
 public sealed class StatusForm : Form
 {
     private readonly AppSettings _settings;
-    private readonly Action? _undoEdgeChanges;
 
     private Label _folderLabel = null!;
     private ComboBox _langCombo = null!;
@@ -23,11 +22,10 @@ public sealed class StatusForm : Form
     private readonly ActivityLog? _activity;
     private ActivityLogForm? _activityForm;
 
-    public StatusForm(AppSettings settings, ActivityLog? activity = null, Action? undoEdgeChanges = null)
+    public StatusForm(AppSettings settings, ActivityLog? activity = null)
     {
         _settings = settings;
         _activity = activity;
-        _undoEdgeChanges = undoEdgeChanges;
 
         BuildLayout();
 
@@ -200,24 +198,6 @@ public sealed class StatusForm : Form
         };
         Controls.Add(interfaceSwitch);
 
-        // Temporary demonstration control; normal startup configuration remains invisible.
-        Button? undoEdge = null;
-        if (_undoEdgeChanges is not null)
-        {
-            undoEdge = new Button
-            {
-                Name = "UndoEdgeChanges",
-                Location = new Point(14, 204),
-                Size = new Size(200, 24),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(236, 240, 241),
-                ForeColor = Color.FromArgb(60, 60, 60),
-                Font = new Font("Segoe UI", 8.5f),
-            };
-            undoEdge.Click += (_, _) => _undoEdgeChanges();
-            Controls.Add(undoEdge);
-        }
-
         Button? logBtn = null;
         // Small, unobtrusive diagnostics button: session activity log.
         if (_activity is not null)
@@ -253,7 +233,6 @@ public sealed class StatusForm : Form
                 "Español. Activar para cambiar a inglés.", "English. Deactivate to switch to Spanish.");
             languageTip.SetToolTip(interfaceSwitch, UiText.Get(_settings,
                 "Idioma de la app", "App language"));
-            if (undoEdge is not null) undoEdge.Text = UiText.Get(_settings, "Deshacer cambios de Edge", "Undo Edge changes");
             if (logBtn is not null) logBtn.Text = UiText.Get(_settings, "Registro", "Log");
             // Updating item labels must not save or change the document preference.
             _langCombo.SelectedIndexChanged -= OnLanguageChanged;
