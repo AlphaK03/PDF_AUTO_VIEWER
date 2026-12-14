@@ -14,7 +14,6 @@ public sealed class StatusForm : Form
 {
     private readonly AppSettings _settings;
 
-    private Label _statusLabel = null!;
     private Label _folderLabel = null!;
     private ComboBox _langCombo = null!;
     private System.Windows.Forms.Timer _refreshTimer = null!;
@@ -41,7 +40,6 @@ public sealed class StatusForm : Form
     public void RefreshDisplay()
     {
         string folder = _settings.EffectiveWatchFolder;
-        _statusLabel.Text = UiText.Get(_settings, "● ACTIVO", "● ACTIVE");
         _folderLabel.Text = folder.Length > 50 ? "…" + folder[^48..] : folder;
 
     }
@@ -106,14 +104,6 @@ public sealed class StatusForm : Form
             Location  = new Point(10, 8),
         };
 
-        _statusLabel = new Label
-        {
-            Font      = new Font("Segoe UI", 10f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(39, 174, 96),
-            AutoSize  = true,
-            Location  = new Point(258, 8),
-        };
-
         _folderLabel = new Label
         {
             Font      = new Font("Segoe UI", 9f),
@@ -122,7 +112,7 @@ public sealed class StatusForm : Form
             Location  = new Point(10, 32),
         };
 
-        card.Controls.AddRange([monitorLabel, _statusLabel, _folderLabel]);
+        card.Controls.AddRange([monitorLabel, _folderLabel]);
 
         // ── Language selector ─────────────────────────────────────────
         var langTitle = new Label

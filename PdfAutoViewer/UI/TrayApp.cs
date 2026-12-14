@@ -44,7 +44,7 @@ public sealed class TrayApp : ApplicationContext
     private void RefreshTrayText()
     {
         var items = _tray.ContextMenuStrip!.Items;
-        items[0].Text = UiText.Get(_settings, "● Philips Document Flow (PDF) activo", "● Philips Document Flow (PDF) active");
+        items[0].Text = "Philips Document Flow (PDF)";
         items[2].Text = UiText.Get(_settings, "Mostrar ventana", "Show window");
         items[4].Text = UiText.Get(_settings, "Salir", "Exit");
     }
@@ -52,7 +52,7 @@ public sealed class TrayApp : ApplicationContext
     private NotifyIcon BuildTrayIcon()
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("● Philips Document Flow (PDF) active").Enabled = false;
+        menu.Items.Add("Philips Document Flow (PDF)").Enabled = false;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Show window", null, (_, _) => ShowStatusForm());
         menu.Items.Add(new ToolStripSeparator());
